@@ -7,9 +7,9 @@ import '@fontsource-variable/azeret-mono/index.css';
 import './styles.css';
 import './public.css';
 import './app.css';
-import { forget, api, post } from './api.js';
+import { stranger, forget, api, post } from './api.js';
 import { Logo, UserCtx } from './session.jsx';
-import { Avatar, Empty, ToastHost } from './ui.jsx';
+import { Avatar, Empty, ToastHost, Waking } from './ui.jsx';
 import { LiveUpdates } from './live.jsx';
 import Topbar from './topbar.jsx';
 import { SmoothScroll, toTop } from './scroll.jsx';
@@ -74,12 +74,13 @@ function App() {
   const chooseTheme = (t) => { localStorage.setItem('theme', t); setTheme(t); };
   // The first request may meet a server that is still waking up, so try for a while before giving up.
   const load = async () => {
+    if (stranger()) return setUser(null);
     setError(null); setUser(undefined);
     for (let i = 0; ; i++) {
       try { return setUser(await api('/auth/me')); }
       catch (e) {
         if (e.status === 401) return setUser(null);
-        if (i === 12) return setError(e);
+        if (i === 30) return setError(e);
         await new Promise((r) => setTimeout(r, 2000));
       }
     }
@@ -91,7 +92,7 @@ function App() {
     return () => window.removeEventListener('session-ended', ended);
   }, []);
   if (error) return <main><div className="notice bad"><p>{error.message}</p><button className="btn" onClick={load}>Try again</button></div></main>;
-  if (user === undefined) return <p className="loading page" role="status">Opening Marksense…</p>;
+  if (user === undefined) return <p className="loading page" role="status">Opening Marksense… <Waking /></p>;
   if (!user) return <BrowserRouter><Routes><Route path="/" element={<Landing />} />{['privacy', 'terms', 'cookies'].map((p) => <Route key={p} path={`/${p}`} element={<Legal page={p} />} />)}<Route path="/verify" element={<Verify />} /><Route path="/verify/:code" element={<Verify />} /><Route path="/forgot-password" element={<ForgotPassword />} /><Route path="*" element={<Login onLogin={setUser} />} /></Routes></BrowserRouter>;
   const logout = async () => { await post('/auth/logout').catch(() => {}); forget(); setUser(null); window.history.replaceState(null, '', '/'); };
   if (user.must_change_password) return <BrowserRouter><FirstPassword user={user} onLogout={logout} onDone={async () => setUser(await api('/auth/me'))} /></BrowserRouter>;

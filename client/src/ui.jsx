@@ -129,3 +129,10 @@ export function Bands({ bands }) {
     {bands.map((n, i) => <div key={i} title={`${i * 10}–${i === 9 ? 100 : i * 10 + 9}%: ${n}`}><b>{n || ''}</b><span style={{ height: `${(n / max) * 84}px` }} /><i>{i * 10}</i></div>)}</div>
     <figcaption>Number of results in each ten-point band</figcaption></figure>;
 }
+
+/** The free server sleeps when nobody visits. After five seconds of waiting, say so. */
+export function Waking() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 5000); return () => clearTimeout(t); }, []);
+  return slow ? <span className="waking" role="status">The server was asleep and is starting. This can take a minute.</span> : null;
+}

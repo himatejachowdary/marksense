@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, Eye, EyeOff, LockKeyhole, User } from 'lucide-react';
 import { api, post } from '../api.js';
-import { Field } from '../ui.jsx';
+import { Field, Waking } from '../ui.jsx';
 import { Logo } from '../session.jsx';
 import { LegalLinks } from './Legal.jsx';
 import { ReadingCorner } from '../art.jsx';
@@ -23,7 +23,7 @@ function AuthPage({ title, intro, children, corner }) {
     <div className="auth-foot"><p>No advertising and no tracking.</p><LegalLinks /></div></div></main>;
 }
 const Problem = ({ children }) => (children ? <p className="auth-error" role="alert">{children}</p> : null);
-const Submit = ({ busy, children }) => <button className="btn primary auth-go" disabled={busy}>{busy ? 'One moment…' : children}</button>;
+const Submit = ({ busy, children }) => <><button className="btn primary auth-go" disabled={busy}>{busy ? 'One moment…' : children}</button>{busy && <p className="auth-note"><Waking /></p>}</>;
 
 /** Google reCAPTCHA v3: no puzzle, it only gives a score. Loaded on these pages alone, and only if the server uses it. */
 let captcha = null;

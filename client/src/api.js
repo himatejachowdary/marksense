@@ -6,6 +6,8 @@ const AWAY = import.meta.env.VITE_API_URL?.replace(/\/$/, '') ?? '';
 const session = () => (AWAY ? localStorage.getItem('session') : null);
 export const forget = () => localStorage.removeItem('session');
 export const apart = Boolean(AWAY);
+/** A visitor who is not signed in need not wait for a server that sleeps. This only wakes it up, in the background. */
+export const stranger = () => { if (!AWAY || session()) return false; fetch(`${AWAY}/api/health`, { mode: 'no-cors' }).catch(() => {}); return true; };
 
 export async function api(path, { method = 'GET', body, headers } = {}) {
   const form = body instanceof FormData;
