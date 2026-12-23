@@ -1,5 +1,6 @@
 {
   "database": { "rules": "database.rules.json" },
+  "firestore": { "rules": "firestore.rules" },
   "hosting": {
     "site": "marksense",
     "public": "client/dist",

@@ -1,33 +1,33 @@
-# The API and its database on Render. The website itself is on Firebase Hosting (firebase.json).
+# The API on Render. It keeps nothing here: all data is in Cloud Firestore. The website is on Firebase Hosting (firebase.json).
 # Render reads this file when you choose New > Blueprint. See docs/DEPLOY.md.
-databases:
-  - name: marksense-db
-    plan: free # Render deletes a free database some weeks after its creation, see docs/DEPLOY.md
-    region: singapore
 services:
   - type: web
     name: marksense-api
     runtime: node
     plan: free
     region: singapore
-    buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm start
+    buildCommand: npm ci --include=dev && npm run build && npm run blank
+    # The first option skips a second, faster translation of the query engine, which would not fit into 512 MB.
+    startCommand: node --liftoff-only --max-old-space-size=200 server/index.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
       - key: WEB_ORIGIN
         value: https://marksense.web.app
+      - key: FIRESTORE
+        value: "on"
+      - key: FIREBASE_PROJECT_ID
+        value: rollbook-12232132
       - key: FIREBASE_DATABASE_URL
         value: https://rollbook-12232132-default-rtdb.asia-southeast1.firebasedatabase.app
       - key: FIREBASE_SERVER_EMAIL
-        value: server@rollbook-12232132.firebaseapp.com
+        value: render@rollbook-12232132.firebaseapp.com
+      # The server makes this Firebase account at its first start. The rules name the account by its id.
+      - key: FIREBASE_SERVER_PASSWORD
+        generateValue: true
       - key: JWT_SECRET
         generateValue: true
-      - key: DATABASE_URL
-        fromDatabase:
-          name: marksense-db
-          property: connectionString
       - key: ADMIN_EMAIL
         value: admin@marksense.com
       # Random. Nobody needs to know it: "Forgot password" emails the admin a link to choose one.
@@ -44,6 +44,5 @@ services:
           type: web
           name: codesync-server
           envVarKey: MAIL_FROM
-      # Add later under Environment: FIREBASE_API_KEY and FIREBASE_SERVER_PASSWORD (live updates through Firebase
-      # instead of this server), AI_BASE_URL, AI_API_KEY, AI_MODEL,
+      # Add later under Environment: AI_BASE_URL, AI_API_KEY, AI_MODEL,
       # RECAPTCHA_SITE_KEY, RECAPTCHA_SECRET, CONTACT_EMAIL. The app works without each of them.

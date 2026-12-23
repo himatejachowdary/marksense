@@ -7,6 +7,7 @@ import { init, one } from './db.js';
 import { WEB, requireUser, ticketFor } from './auth.js';
 import { check, fail } from './http.js';
 import { lineFor } from './signal.js';
+import * as store from './store.js';
 import { z } from 'zod';
 import { aiReady, aiLabel } from './ai.js';
 import accounts from './routes/accounts.js';
@@ -38,9 +39,18 @@ app.use(express.json({ limit: '400kb' }));
 app.use(cookieParser());
 
 app.use('/api', async (_req, res, next) => { res.set('Cache-Control', 'no-store'); await init(); next(); });
+if (store.storeOn()) app.use('/api', (req, res, next) => {
+  if (store.state().stale) return res.status(503).json({ error: 'The server was just updated. Please try again in a few seconds.' });
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  // The answer waits until Firestore has the change. If Firestore is slow, it is saved a moment later.
+  const end = res.end;
+  res.end = (...a) => { Promise.race([store.save(), new Promise((r) => setTimeout(r, 6000))]).finally(() => end.apply(res, a)); return res; };
+  next();
+});
 app.get('/api/health', async (_req, res) => {
   await one('select 1');
-  res.json({ ok: true, ai: aiReady() ? aiLabel() : 'not configured' });
+  if (store.state().stale) fail(503, 'Another server has taken over.');
+  res.json({ ok: true, data: store.storeOn() ? 'firestore' : 'postgresql', ...(store.state().error && { not_saved: true }), ai: aiReady() ? aiLabel() : 'not configured' });
 });
 app.use('/api', accounts.open);
 app.use('/api', publicRoutes);

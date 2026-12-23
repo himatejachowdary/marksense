@@ -39,6 +39,12 @@ export async function checkPassword(email, password) {
 }
 export const changePassword = (idToken, password) => call('update', { idToken, password, returnSecureToken: false });
 
+/** Gives a new password to somebody whose address we have confirmed ourselves. Null when Firebase already knows the address: it may be a stranger's account. */
+export async function newAccount(email, password) {
+  try { return (await call('signUp', { email, password, returnSecureToken: true })).localId; }
+  catch (e) { if (e.code === 'EMAIL_EXISTS') return null; throw e; }
+}
+
 /**
  * Sends the email with which somebody chooses a password. Used for invitations and for "forgot password".
  * The Firebase account is made here if it does not exist, with a random password nobody knows.
@@ -57,13 +63,13 @@ export async function sendPasswordEmail(email, returnTo) {
 
 /**
  * Turns a Firebase identity into one of our users. Nobody is ever created here: an admin adds people first.
- * The address must be confirmed. Otherwise anyone could register an instructor's email with Firebase
+ * A new address must be confirmed. Otherwise anyone could register an instructor's email with Firebase
  * and receive that instructor's account. Opening the password email confirms it.
  */
 export async function userFor({ uid, email, verified }, { consent = false } = {}) {
-  if (!verified) fail(403, 'Open the link in your invitation email first. If you cannot find it, choose "Forgot password?" to get a new one.');
   const known = await one('select * from users where firebase_uid=$1', [uid]);
   if (known) return known;
+  if (!verified) fail(403, 'Open the link in your invitation email first. If you cannot find it, choose "Forgot password?" to get a new one.');
   const invited = await one('select * from users where email=$1 and firebase_uid is null and password_hash is null', [email]);
   if (!invited) fail(403, 'There is no Marksense account for this email. Ask your admin to add you.');
   // First sign-in. Nothing more is stored about them until they have accepted the privacy notice.

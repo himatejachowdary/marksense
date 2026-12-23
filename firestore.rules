@@ -1,0 +1,9 @@
+rules_version = '2';
+// Browsers never reach Firestore. They talk to our API, which checks every right. Only the API's own Firebase account
+// may read and write here.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // A developer's computer has another account and may only use this corner, for trials.
+    match /trial/{document=**} { allow read, write: if request.auth != null && request.auth.uid == 'XsPchOECPVXDZCvhCt9hjmPF66n2'; }
+  }
+}

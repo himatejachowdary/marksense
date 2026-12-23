@@ -9,7 +9,7 @@ import { human, siteKey } from '../captcha.js';
 import { classesOf, mailReady, mailbox, newDevice, sendAll, sendMail, tellPerson } from '../mail.js';
 import { publish, sendAway } from '../live.js';
 import { check, fail, id, text } from '../http.js';
-import { changePassword, checkPassword, firebaseReady, sendPasswordEmail, userFor } from '../firebase.js';
+import { changePassword, checkPassword, firebaseReady, sendPasswordEmail, userFor, newAccount } from '../firebase.js';
 import { parseTable, toCsv } from '../csv.js';
 import { PROGRESS, SITTERS } from '../analytics.js';
 import { departmentOf } from '../scope.js';
@@ -109,12 +109,20 @@ async function sendLink(u, invitation) {
       : { to, subject: 'Choose a new password', lines: [`Somebody asked for a new password for ${u.email}. The link works once, for one hour.`, 'If it was not you, ignore this email. Your password stays as it is.'], button });
   } catch (e) { console.error('email:', e.message); await one('update users set reset_hash=null, reset_sent=null where id=$1 returning id', [u.id]); fail(502, 'The email could not be sent. Try again in a minute.'); }
 }
+/**
+ * Where a chosen password is kept: with Firebase Authentication. Our own server keeps a hash only for addresses without a
+ * mailbox of their own (demo accounts, an invented admin address), because Firebase sends its reset emails to that address.
+ */
+async function keepPassword(u, password) {
+  const uid = firebaseReady() && mailbox({ ...u, code_email: null }) === u.email ? await newAccount(u.email, password) : null;
+  return uid ? [null, uid] : [await bcrypt.hash(password, 10), null];
+}
 open.post('/auth/set-password', loginLimit, async (req, res) => {
   const b = check(z.object({ token: z.string().min(20).max(100), password: Password, consent: z.boolean().default(false) }), req.body), key = hashLink(b.token);
   const u = await one('select * from users where reset_hash=$1 and reset_until > now() and active', [key]);
   if (!u) fail(410, 'This link was already used, or it is too old.', 'link');
   if (!u.consent_at && !b.consent) fail(428, 'Please read and accept the privacy notice.', 'consent');
-  const done = await one('update users set password_hash=$3, firebase_uid=null, must_change_password=false, consent_at=coalesce(consent_at, now()), reset_hash=null, reset_until=null, token_version=token_version+1 where id=$1 and reset_hash=$2 returning id', [u.id, key, await bcrypt.hash(b.password, 10)]);
+  const done = await one('update users set password_hash=$3, firebase_uid=$4, must_change_password=false, consent_at=coalesce(consent_at, now()), reset_hash=null, reset_until=null, token_version=token_version+1 where id=$1 and reset_hash=$2 returning id', [u.id, key, ...await keepPassword(u, b.password)]);
   if (!done) fail(410, 'This link was already used, or it is too old.', 'link');
   await one("with gone as (delete from sign_ins where user_id=$1 and not ok) select 1", [u.id]); // earlier wrong tries no longer block the address
   await log(u.id, 'password.change');
@@ -128,7 +136,8 @@ open.post('/auth/forgot', forgotLimit, async (req, res) => {
   await human(captcha, 'forgot');
   const u = await one('select * from users where email=$1 and active', [email]);
   // Not awaited: a slower answer would give away that the address exists.
-  if (u && !u.shared && mailReady() && mailbox(u)) sendLink(u).catch((e) => console.error('reset email:', e.message));
+  // Who has a password with Firebase gets Firebase's own email; only Firebase can change that password.
+  if (u && !u.shared && !(u.firebase_uid && firebaseReady()) && mailReady() && mailbox(u)) sendLink(u).catch((e) => console.error('reset email:', e.message));
   else if (u && !u.password_hash && firebaseReady()) await sendPasswordEmail(email, home(req)).catch((e) => console.error('reset email:', e.code ?? e.message));
   res.json({ ok: true });
 });
@@ -149,7 +158,7 @@ closed.post('/me/password', loginLimit, async (req, res) => {
   if (b.current === b.next) fail(400, 'Choose a password that differs from the current one.');
   if (u.password_hash) {
     if (!(await bcrypt.compare(b.current, u.password_hash))) fail(400, 'The current password is not correct.');
-    await one('update users set password_hash=$2, must_change_password=false where id=$1 returning id', [u.id, await bcrypt.hash(b.next, 10)]);
+    await one('update users set password_hash=$2, firebase_uid=$3, must_change_password=false where id=$1 returning id', [u.id, ...await keepPassword(u, b.next)]);
   } else {
     const who = await checkPassword(u.email, b.current).catch((e) => fail(e.status === 401 ? 400 : e.status, e.status === 401 ? 'The current password is not correct.' : e.message));
     await changePassword(who.idToken, b.next);
