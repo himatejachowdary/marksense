@@ -24,7 +24,7 @@ export function CourseList() {
       <span className="course-top"><span className="code-tile">{c.code}</span>{c.open_assessments > 0 && <small><b>{plural(c.open_assessments, 'open test')}</b></small>}</span><h2>{c.title}</h2><small>{user.role === 'instructor' && c.batches.length ? c.batches.map((b) => `${b.name} (${b.students})`).join(', ') : `${c.batches.length ? `${c.batches.map((b) => b.name).join(', ')} · ` : ''}${c.instructor_name ?? 'No instructor yet'}`}</small><p className="muted">{c.description}</p>
       <div className="course-low">{c.progress != null && <span className="done-line"><Meter wide pct={c.progress} label={`${c.progress}% done`} /><b>{c.progress}%</b></span>}
         <small>{user.role !== 'student' && `${plural(c.students, 'student')} · `}{plural(c.materials, 'material')}{c.pending_questions > 0 && <b className="fail"> · {plural(c.pending_questions, 'question')} to review</b>}{c.average != null && ` · average ${c.average}%`}</small><span className="open-book">{user.role !== 'student' ? 'Open course' : c.progress === 100 ? 'Read again' : c.progress ? 'Continue' : 'Start this course'} →</span></div></Link></li>)}</ul>
-      : <Empty>{search ? `No course matches “${search}”.` : user.role === 'student' ? 'You are not enrolled in any course yet. Your admin adds you.' : 'No courses are assigned to you yet. Your admin assigns them.'}</Empty>}</Load></>;
+      : <Empty>{search ? `No course matches “${search}”.` : user.role === 'student' ? 'You are not enrolled in any course yet. Your admin adds you.' : user.role === 'admin' ? 'No courses yet. Add them under Courses in the menu.' : 'No courses are assigned to you yet. Your admin assigns them.'}</Empty>}</Load></>;
 }
 
 export function CoursePage() {

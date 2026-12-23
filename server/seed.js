@@ -231,3 +231,29 @@ export async function removeOldDemo(c) {
   await q(`delete from users where id in ${OLD}`);
   return true;
 }
+
+/**
+ * SEED_DEMO=remove: takes the whole sample college out, for a database that real people already use. Demo people go, and
+ * everybody whom the demo admin added; the sample courses go with all their content, also what real people did in them.
+ * Real people, their own courses and their departments stay.
+ */
+export async function removeDemo(c) {
+  const q = (sql) => c.query(sql, [COLLEGE.map((d) => d.code), COLLEGE.flatMap((d) => [...(d.courses ?? []).map((k) => k.code), ...(d.planned ? [d.planned[0]] : [])])]);
+  const { rows: [n] } = await q('select (select count(*) from users where demo)::int + (select count(*) from courses where code = any($2))::int as n, $1::text[] as d');
+  if (!n.n) return false;
+  const run = (sql) => c.query(sql);
+  await run('create temp table gone_people on commit drop as select id from users where demo');
+  await q('create temp table gone_courses on commit drop as select id from courses where code = any($2) and $1::text[] is not null');
+  const P = '(select id from gone_people)', C = '(select id from gone_courses)';
+  await run(`delete from attempts where student_id in ${P} or assessment_id in (select id from assessments where course_id in ${C})`);
+  await run(`delete from assessments where course_id in ${C}`);
+  await run(`delete from questions where course_id in ${C}`);
+  await run(`delete from courses where id in ${C}`);
+  await run(`update questions set created_by = case when created_by in ${P} then null else created_by end, reviewed_by = case when reviewed_by in ${P} then null else reviewed_by end where created_by in ${P} or reviewed_by in ${P}`);
+  await run(`update courses set instructor_id = null where instructor_id in ${P}`);
+  await run(`delete from activity where user_id in ${P} or (user_id is null and action = 'system')`);
+  await run(`delete from users where id in ${P}`);
+  // A sample department that somebody uses by now stays.
+  await q(`delete from departments d where code = any($1) and $2::text[] is not null and not exists (select 1 from users where department_id = d.id) and not exists (select 1 from courses where department_id = d.id)`);
+  return true;
+}

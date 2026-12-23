@@ -116,6 +116,25 @@ test('the admin made in the Firebase console: old password gone, linked once, a 
     assert.equal((await db.one('select password_hash from users where id=$1', [u.id])).password_hash, 'kept');
   } finally { s.stop(); delete process.env.ADMIN_EMAIL; delete process.env.ADMIN_PASSWORD; delete process.env.ADMIN_FIREBASE_UID; }
 });
+test('taking the sample college out keeps real people and their courses', async () => {
+  const one = (sql, p) => db.one(sql, p), boss = await one("insert into users (name, email, role) values ('Real Admin','real@example.com','admin') returning id");
+  const dep = await one("insert into departments (school, code, name) values ('Science','PHY','Physics') returning id"), stays = await one("select id from departments where code='IT'");
+  const mia = await one("update users set department_id=$1 where email='mia@example.com' returning id", [stays.id]);
+  const own = await one("insert into courses (code, title, department_id, instructor_id) values ('PHY1','Optics',$1,(select id from users where email='instructor@marksense.test')) returning id", [dep.id]);
+  await db.many('insert into enrollments (course_id, student_id) select id, $1 from courses returning course_id', [mia.id]);
+  await one("insert into activity (user_id, action, detail) values ($1,'x','kept') returning id", [boss.id]);
+  process.env.SEED_DEMO = 'remove';
+  try {
+    await db.close(); await db.init();
+    assert.deepEqual({ ...(await one("select (select count(*)::int from users where demo) as demo, (select array_agg(code) from courses) as courses, (select array_agg(code order by code) from departments) as departments, (select count(*)::int from attempts) as attempts, (select count(*)::int from questions) as questions, (select count(*)::int from enrollments) as seats, (select count(*)::int from activity where detail='kept') as log")) },
+      { demo: 0, courses: ['PHY1'], departments: ['IT', 'PHY'], attempts: 0, questions: 0, seats: 1, log: 1 });
+    assert.equal((await one('select instructor_id from courses where id=$1', [own.id])).instructor_id, null);
+    assert.ok(docs.size < 60, `${docs.size} documents left`);
+    assert.ok(![...docs.values()].some((d) => JSON.stringify(d.fields).includes('@marksense.test')), 'nothing left in Firestore');
+    const was = await everything(); await db.close(); await db.init();
+    assert.deepEqual(await everything(), was);
+  } finally { delete process.env.SEED_DEMO; }
+});
 test('an older server stops working as soon as a newer one has started', async () => {
   const name = [...docs.keys()].find((k) => k.endsWith('/meta/server')), d = docs.get(name);
   docs.set(name, { ...d, updateTime: time(), fields: { ...d.fields, server: { stringValue: 'another' } } });

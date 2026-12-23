@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { SCHEMA, UPGRADE } from './schema.js';
 import * as store from './store.js';
 import { publicConfig } from './google.js';
-import { DEMO_PASSWORD, removeOldDemo, seedDemo } from './seed.js';
+import { DEMO_PASSWORD, removeDemo, removeOldDemo, seedDemo } from './seed.js';
 
 // Online, all data is kept in Cloud Firestore and worked on in memory: see store.js.
 // With DATABASE_URL a normal PostgreSQL server is used through `pg` instead.
@@ -107,7 +107,8 @@ export function init() {
       if (!rows[0].t) await driver.exec(c, SCHEMA);
       await driver.exec(c, UPGRADE);
       await newName(c);
-      if (process.env.SEED_DEMO !== 'false' && ((driver.lite ? !found : !rows[0].t) || await removeOldDemo(c))) await seedDemo(c);
+      if (process.env.SEED_DEMO === 'remove') await removeDemo(c);
+      else if (process.env.SEED_DEMO !== 'false' && ((driver.lite ? !found : !rows[0].t) || await removeOldDemo(c))) await seedDemo(c);
       await firstAdmin(c);
     });
     if (driver.lite) {
