@@ -1,0 +1,31 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "live": {
+      "$line": {
+        ".read": "$line.length === 43",
+        ".write": "auth != null && auth.uid === 'XsPchOECPVXDZCvhCt9hjmPF66n2'",
+        ".validate": "$line.length === 43 && newData.hasChildren(['at', 'kind'])",
+        "at": {
+          ".validate": "newData.isNumber()"
+        },
+        "kind": {
+          ".validate": "newData.isString() && newData.val().length <= 20"
+        },
+        "title": {
+          ".validate": "newData.isString() && newData.val().length <= 300"
+        },
+        "text": {
+          ".validate": "newData.isString() && newData.val().length <= 300"
+        },
+        "url": {
+          ".validate": "newData.isString() && newData.val().beginsWith('/')"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

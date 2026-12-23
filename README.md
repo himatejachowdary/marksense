@@ -1,0 +1,267 @@
+# Marksense
+
+A student learning and performance analytics platform. Instructors manage courses, draft questions with AI and run timed tests. Students sit them on a digital answer sheet, and every topic below 50% turns into a list of what to read and practise next.
+
+Built for the DIGIT IT internship technical assignment, December 2026.
+
+- **Candidate:** YOUR FULL NAME, YOUR ROLL NUMBER
+- **Live application:** https://marksense.web.app
+- **Demonstration video:** ADD URL
+
+## Test accounts
+
+The password for all of them is `Marksense#2026`.
+
+| Role | Email |
+|---|---|
+| Main admin, whole college | `admin@marksense.test` |
+| Department admins (heads of department) | `hod.ds@marksense.test`, `hod.aiml@marksense.test`, `hod.it@marksense.test` |
+| Instructor | `instructor@marksense.test` (Database Systems, Python), `arvind@marksense.test` (Operating Systems) |
+| Student | `student@marksense.test` |
+| More students | `divya@marksense.test`, `rahul@marksense.test`, `fatima@marksense.test` and ten others, listed under Admin → People |
+
+Most demo tests can be sat once; the Operating Systems revision test allows three attempts. If somebody has already used the main student account, take another one. The sign-in of the admins, both instructors and the main student is locked, so no visitor can shut the next one out.
+
+The starting page has a three-question sample test that needs no account. After signing in to a demo account, a short list suggests three things to try.
+
+The demo admin is public, so it manages only fictional people and those it adds itself. It cannot see or change real accounts, add admins, or send emails.
+
+**Ten-minute tour**
+1. *Student:* start a Revision Test, answer something, refresh the page, submit. Then open "Work on these next".
+2. *Instructor:* review the waiting AI questions. One contains a deliberate mistake, and its source quote is flagged. Generate more from a lecture note, then open a course's Register.
+3. *Arvind:* release the results of Operating Systems Unit Test 2. Only then can students see scores and answers.
+4. *Two windows:* start a test as a student. As its instructor, open the test's **Live view** and press **+5 min**. The student's clock changes within a second or two. Close the test and release the results: the student's page shows them without a refresh.
+5. *Reports:* in the **Tests** tab, open Unit Test 1 and look at its Summary, Questions and To check tabs. Then try the **Watch list**, which says why each student is on it.
+6. *Head of department* (`hod.ds@`): open the department. **Who teaches what** is a grid of subjects and sections; choose an instructor in a cell. That person now sees this subject for this section only.
+7. *Admin:* choose **Add instructor**, tick a course and set a first password. Sign in as that person: they must choose their own password before anything else opens.
+
+## Run it on your computer
+
+You need Node.js 20 or newer. There is no database to install.
+
+```
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The first start takes about ten seconds while the demo data is created.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | API on port 4000 and web app on port 5173 |
+| `npm test` | All API tests, each file on a fresh database. Set `TEST_DATABASE_URL` to use a real PostgreSQL server |
+| `npm run build` then `npm start` | Production build, everything on one port |
+| `npm run db:reset` | Deletes all data and loads the demo data again. Stop the app first |
+
+To use your own PostgreSQL, Firebase project or AI provider, copy `.env.example` to `.env` and fill it in. [docs/DEPLOY.md](docs/DEPLOY.md) explains each step.
+
+## Technology
+
+| Part | Choice | Why |
+|---|---|---|
+| Frontend | React 19, Vite, plain CSS | Small bundle and no UI kit; the look is our own |
+| Backend | Node.js, Express 5, zod | One language throughout, every input checked |
+| Database | PostgreSQL | The rules need transactions, unique constraints and views |
+| Scrolling | Lenis | Smooth wheel and link scrolling, off for people who prefer less motion |
+| Local database | PGlite | PostgreSQL compiled to WebAssembly, so the same SQL runs without an install |
+| Live updates | Firebase Realtime Database | Reaches every open page even with several servers. It carries notes, never data |
+| Sign-in | Firebase Authentication, called from our server | Invitations, password reset and confirmed addresses, without storing those passwords ourselves |
+| AI | Any OpenAI-style chat API (Groq, Gemini, ...) | Switched by settings, with no code change |
+
+```
+Browser (React)
+   │  signed session          ▲ "something changed, look again"
+   │                          └── Firebase Realtime Database ◄── written by the API only
+   ▼
+Express API ── checks role and ownership on every request
+   ├── Firebase     checks passwords, sends invitation and reset emails (REST)
+   ├── PostgreSQL   people, courses, files, questions, attempts, answers
+   └── AI provider  question drafts and study plans; the key stays on the server
+```
+
+### Where things are
+
+```
+server/schema.js       tables, the approval trigger and the two views behind all statistics
+server/grading.js      marking a paper, and collecting papers whose time ran out
+server/analytics.js    topic scores, recommendations, course progress, study days, the register
+server/live.js         who hears about a change, and the clock that opens and closes tests
+server/signal.js       live updates through Firebase Realtime Database     database.rules.json   who may read and write there
+server/captcha.js      reCAPTCHA check at sign-in     server/mail.js   sign-in codes by email (Brevo)
+server/integrity.js    signs that a paper deserves a second look
+server/ai.js           prompts, checking of model replies, the offline fallback
+server/auth.js         session cookie     server/firebase.js   Firebase REST calls
+server/twostep.js      codes from an authenticator app     server/signins.js   sign-in history and lockout
+server/csv.js          reading and writing spreadsheets
+server/routes/         one file per area of the API; teach.js = live view and imports, community.js = doubts, goals, certificates
+client/src/public.css  starting page and sign-in pages     client/src/app.css      the app after signing in
+client/src/styles.css  shared buttons, tables, charts, forms
+client/src/site.js     your name for the footer line "Designed and built by ..."
+client/src/pages/      one file per screen     client/src/pages/Exam.jsx   the test hall
+tests/                 business rules, access, AI, accounts and invitations, and the added features
+```
+
+## How each business rule is enforced
+
+| Rule | How |
+|---|---|
+| Teachers see only their sections | `sees_course`, `sees_batch`, `sees_seat` and `sees_test` in `server/schema.js`, used by every query on courses, tests and reports |
+| Students access only enrolled courses | `courseFor()` in `server/http.js` is the single gate for course data. Everyone else gets a 404 |
+| Timer continues after refresh | `attempts.deadline_at` is set once by the database clock. The browser only displays the difference |
+| No duplicate submissions | One attempt unless the instructor allows more. `unique (assessment_id, student_id, attempt_no)` plus an index that permits only one unfinished paper, and a row lock in `finalize()` lets only the first submission be graded |
+| Answers hidden until release | The question query of a running test does not select the answer. Results carry only a status until `released` is true. A test must be closed before it can be released |
+| AI questions need approval | They are saved as `pending`. A database trigger refuses any question that is not approved, even if the API had a bug |
+| Statistics from real records | Every topic percentage comes from the view `topic_scores`. The demo data stores only the options students ticked, and grades them with the same rules |
+| Below 50% gives recommendations | `recommendations()` returns every such topic with materials (unread first), practice questions and an optional AI study plan |
+
+## Accounts
+
+Nobody can register. An admin adds instructors, students and other admins, one by one or as a list pasted from a spreadsheet, and assigns their courses in the same step. There are two ways in:
+
+- **Email link:** Firebase sends a link to choose a password. Opening it also proves that the address is theirs.
+- **First password:** the admin hands it over. The account can do nothing until the person replaces it.
+
+"Forgot password?" gives the same answer for known and unknown addresses, so it cannot be used to find out who has an account. A password change or reset signs out every other device. Changing somebody's email ends the old connection and sends a new invitation.
+
+The first real admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the settings, never from the code, and must replace that password at the first sign-in.
+
+## Security
+
+| Risk | What is done |
+|---|---|
+| Guessing passwords | Ten wrong tries close an address for fifteen minutes, counted in the database, so it holds on every server instance. Unknown addresses behave the same. Very common passwords are refused |
+| Scripts at the sign-in page | Google reCAPTCHA v3, when its keys are set. If Google does not answer, people are let through and the limits above still hold |
+| Stolen password | Two-step sign-in with an authenticator app (RFC 6238) or a code by email (ten minutes, five tries). Codes and recovery codes work once. The secret is stored encrypted |
+| Stolen session | The cookie is `httpOnly` and `SameSite`, lasts 12 hours, or 30 days with "Remember me", and ends everywhere when the password changes. Everyone sees their recent sign-ins |
+| Website and API at different addresses | Only `WEB_ORIGIN` may call the API. Browsers block cookies there, so the session is a header, kept in the browser's storage. That is weaker than an `httpOnly` cookie if a script were ever injected; the strict content security policy is what guards against that. File links use a ticket for one file and one minute |
+| Live updates | Each person's line has an address of 43 random characters. Listing them is refused, only the server's account can write, and signing out other devices changes the address |
+| Requests from other sites | Refused by `SameSite` and by a second check of `Sec-Fetch-Site` |
+| Reading other people's data | Role and ownership are checked on the server for every request, with tests for each role |
+| Public demo admin | Limited to demo people, see *Test accounts* |
+| Injected SQL, scripts and formulas | Parameters in every query, React escaping with a strict content security policy, and escaped cells in CSV exports |
+
+## Requirement checklist
+
+- [x] Sign-in and role-based access for admin, instructor and student
+- [x] Course, topic and material management (PDF, TXT, MD, notes, links)
+- [x] AI questions by topic, difficulty or learning material
+- [x] Instructor review, editing, approval and rejection
+- [x] Timed MCQ tests with configurable duration and pass mark
+- [x] Automatic grading and results
+- [x] Student and instructor dashboards, topic analysis, recommendations
+- [x] Search, filters, reports, CSV export and print view
+- [x] All seven business rules, each with an automated test
+- [x] Fictional demo data for every role
+- [x] Responsive layout with a mobile tab bar
+- [ ] Public GitHub repository, deployed URL and video: add the links above
+
+## Beyond the brief
+
+We looked at established learning platforms and took the idea that suits a college course from each, without copying their design.
+
+| Idea | Seen in | In Marksense |
+|---|---|---|
+| Mastery levels | Khan Academy | Needs work, Familiar, Proficient, Mastered, read from the topic percentage |
+| Study tutor | Khanmigo | "Ask about this material" answers only from that material and shows the sentence it rests on |
+| Spaced review | Quizlet | Daily review: questions return after 1, 3, 7, 14 and 30 days, and at once after a mistake |
+| Streak | Duolingo | Counts only days with a test, practice or new reading, never just opening the app |
+| Calendar and deadlines | Canvas, Moodle | One calendar for all courses |
+| Features told by role | OlivoSchool | The starting page explains what each role gets, in our own words |
+| Class announcements | Google Classroom | Announcements for each course, with notifications |
+
+More, by role:
+
+| For | Features |
+|---|---|
+| Students | Doubts forum for each course, private notes on materials, listen to a note, comparison with the class average per topic, weekly goal, badges, certificates with a public check, report a faulty question |
+| Instructors | Live view of a running test, extra minutes for one student, move the closing time, copy a test, balanced paper picked from the bank, question bank import and export, answers to doubts, list of reported questions |
+| Admins | Invitations, import of class lists, sign-in reset, 25 to 100% extra time for a student, activity log, erasing personal data |
+| Everyone | Two-step sign-in, recent sign-ins, change password, sign out other devices, calendar file for Google Calendar or Outlook, text size, dark mode, installable on a phone |
+
+### Live updates
+Each open page listens to one line in Firebase Realtime Database. A message says only that something changed; the page then asks the normal API, so every access rule still applies and no mark travels through it. It is sent only to people of that course and section. Without Firebase the server sends the same messages itself (`GET /api/live`, server-sent events), and where neither is possible pages look again every 20 seconds.
+
+PostgreSQL is the only database that keeps data. The Realtime Database holds the last note for each person, which the next one overwrites.
+
+### Fair tests
+The server records leaving the page or full screen, copying, pasting, printing and a second browser, and compares wrong answers between papers. Students are told before they start and in the privacy notice. These are **signs, not proof**: nothing is decided automatically. An instructor marks a paper as fine or cancels it with a reason, and can take that back. A camera, screen recording or a lockdown browser is not used, so a second phone goes unnoticed.
+
+### Course progress and streaks
+Progress is one percentage: how far each material was read, and each test that has opened, all with the same weight. A streak is the number of days in a row with a test handed in, a practice question answered or a new material opened. Admins and instructors see both under *Reports → Students*.
+
+Averages are shown to students only for released tests with at least five classmates, so nobody's marks can be worked out. Doubts are closed to a student who is sitting a test in that course.
+
+Also: search across everything (Ctrl K), dark mode, source check for AI questions, answer-sheet navigation with keyboard shortcuts, saving that survives lost connections, negative marking, shuffled questions, AI study plans, question analysis, a count of how often a student left the test page, and an activity log.
+
+### Classroom tools
+
+| Tool | What it does |
+|---|---|
+| Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and these have sections such as Alpha, Beta and Gamma. One main admin sees everything; a head of department manages only their own |
+| Who teaches what | An instructor is chosen for each subject **and** section, and sees only those students. Tests, assignments, polls and announcements go to one section, several or the whole course |
+| Classes and attendance | A timetable with a register for each class. Everyone starts as present, so only the exceptions are marked |
+| Assignments | Hand in text or a file, then mark one after the other with feedback |
+| Polls | A quick question to the class, with the count updating live |
+| Watch list | Students with a low average, low attendance or missed work, always with the reason |
+| Person page | One page with a student's courses, tests, attendance, assignments and study days |
+| Admin | Changes for many people at once, a recycle bin, an activity log and a system page |
+| Reports | By test, student, watch list, attendance, batch, topic, instructor and single result, each with a CSV download |
+
+### Design
+Dark green, near-white panels and one accent. Brick red is kept for what needs a look: a mark below 50%, a late paper, something deleted for good. The type is Host Grotesk, with Azeret Mono for codes, roll numbers and the clock. The look of the public pages was inspired by the "Keyvo" website concept on Dribbble; the words, drawings and data are our own. The interface was checked against the pattern list of [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (CC BY 4.0).
+
+## Privacy, consent and accessibility
+
+| Topic | What is there |
+|---|---|
+| Policies | `/privacy`, `/terms` (including refunds: nothing is sold) and `/cookies` |
+| Consent | An unticked box at the first sign-in. Without it the server opens no session (`userFor`, `/me/password`) |
+| Cookies | One entry, needed for signing in. reCAPTCHA adds its own when it is switched on. No advertising or tracking |
+| Rights over data | *Account and privacy*: download everything, ask for deletion, withdraw the request. An admin completes it |
+| Embeds and images | None from other sites. Drawings are our own, icons are Lucide (ISC), the fonts are Host Grotesk and Azeret Mono (OFL) |
+| Claims | No invented reviews, customers or numbers |
+| Accessibility | Text contrast of at least 4.5:1 (3:1 for large text) measured in both themes, names on all buttons, labels on all fields, visible keyboard focus |
+
+The policies were written for this demonstration and are not legal advice.
+
+## AI integration
+
+1. The instructor picks a topic, difficulty and number of questions, and if they like, a material. Text is extracted from PDFs on upload.
+2. The server asks the model for JSON: question, four options, the answer, an explanation and the exact source sentence.
+3. Each draft is checked. Incomplete drafts, repeated options and questions already in the bank are dropped. The options are shuffled, because models prefer certain positions for the right answer.
+4. The quoted sentence is searched for in the material. If it is not there, the instructor sees a red warning.
+5. Drafts wait for review.
+
+If the AI service is down or over its free limit, a simple rule-based drafter builds questions from definitions in the notes. It is **not** AI, and the interface labels its drafts "offline drafter". Material text is passed to the model as data with an instruction to ignore commands inside it, and a person always reviews the outcome.
+
+## Assumptions
+
+- One attempt per student and test, unless the instructor allows up to five or gives one student another. The best paper counts, in every average and report. Unanswered questions count as wrong.
+- Negative marks reduce the test score, never below zero, but not the topic percentage.
+- Instructors see scores immediately. Students see them after release.
+- Questions are frozen once their test is published, so old results stay explainable.
+- People are deactivated and courses archived, never deleted, to keep results.
+- Colleges know who their students are, so there is no public registration and no Google button. Only an admin adds people and changes roles.
+- Demo accounts and first passwords are checked by our own server (bcrypt), because `.test` addresses cannot receive email.
+
+## Known limitations
+
+- Only single-answer questions with four options.
+- Files are limited to 4 MB and stored in PostgreSQL. Scanned PDFs have no text for the AI to read.
+- Leaving the test page is counted, not prevented. This is not a proctoring system.
+- Because ten wrong tries close an address, somebody could keep a known address closed on purpose. Demo accounts are exempt.
+- The limit on requests per network is kept in memory, so it applies per server instance.
+- The built-in local database takes one program at a time. A second start stops with a message instead of damaging the data.
+- Demo accounts are shared. The demo admin cannot reach real people, but it still sees all courses and reports. For real classes, start with `SEED_DEMO=false`.
+- The policies have not been reviewed by a lawyer, and people under 18 cannot be given real accounts, because parental permission cannot be verified.
+- Codes by email need a Brevo key, and Brevo's free plan has a daily limit.
+- The free server sleeps when nobody visits, so the first page after a pause can take about a minute.
+- Invitation emails come from Firebase's own address and can land in spam. The free plan also limits how many are sent, so use first passwords for a large class.
+- Deactivating or erasing somebody ends their access here, but their sign-in record in Firebase has to be deleted in the Firebase console.
+- The sample test on the starting page is marked in the browser. The real tests never are.
+- The live view asks the server every five seconds and does not push.
+
+## AI usage declaration
+
+- **During development:** this project was built with substantial help from Claude Code (Anthropic), which wrote code, tests, demo content and documentation under the candidate's direction. *Candidate: describe here in your own words what you decided, reviewed, changed and tested yourself.*
+- **In the application:** question drafts, study plans and answers about materials come from the configured AI model and are labelled with its name.

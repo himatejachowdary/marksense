@@ -1,0 +1,154 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { many, one, log, tx } from '../db.js';
+import { allow, mainAdmin } from '../auth.js';
+import { check, fail, id, text } from '../http.js';
+
+// The shape of the college: departments, their sections, and who teaches which subject to which section.
+// A main admin works on all departments. A department admin works on their own.
+const r = Router();
+const admin = allow('admin');
+const reach = (user, departmentId) => user.department_id == null || user.department_id === departmentId;
+
+async function departmentFor(user, did) {
+  const d = await one('select * from departments where id=$1', [id(did)]);
+  if (!d || !reach(user, d.id)) fail(404, 'Department not found');
+  return d;
+}
+export async function sectionFor(user, sid) {
+  const s = await one('select s.*, d.code as department from sections s join departments d on d.id=s.department_id where s.id=$1', [id(sid)]);
+  if (!s || !reach(user, s.department_id)) fail(404, 'Section not found');
+  return s;
+}
+/** Every student of a section takes every subject taught to it, and leaves the subjects of the section they were in before. */
+export async function syncStudents(c, studentIds) {
+  await c.query(`delete from enrollments e using batches b, users u where e.student_id = any($1::int[]) and b.id=e.batch_id and u.id=e.student_id and b.section_id is not null and b.section_id is distinct from u.section_id`, [studentIds]);
+  await c.query(`insert into enrollments (course_id, student_id, batch_id) select b.course_id, u.id, b.id from users u join batches b on b.section_id=u.section_id where u.id = any($1::int[]) and u.role='student'
+    on conflict (course_id, student_id) do update set batch_id=excluded.batch_id`, [studentIds]);
+}
+/** Moves students into a section, or out of every section with null. Returns how many moved. */
+export async function placeStudents(c, section, studentIds) {
+  const moved = await many(`update users set section_id=$2, department_id=coalesce($3, department_id) where id = any($1::int[]) and role='student' and section_id is distinct from $2 returning id`, [studentIds, section?.id ?? null, section?.department_id ?? null], c);
+  await syncStudents(c, moved.map((x) => x.id));
+  return moved.length;
+}
+
+const Department = z.object({ school: text(100), code: text(12).transform((s) => s.toUpperCase()), name: text(100) });
+r.get('/admin/departments', admin, async (req, res) => {
+  const list = await many(`select d.*,
+      coalesce((select json_agg(json_build_object('id', u.id, 'name', u.name) order by u.name) from users u where u.role='admin' and u.active and u.department_id=d.id and (u.demo or not $2)), '[]') as heads,
+      coalesce((select json_agg(json_build_object('id', s.id, 'name', s.name, 'year', s.year) order by s.name) from sections s where s.department_id=d.id), '[]') as sections,
+      (select count(*)::int from users u where u.role='instructor' and u.active and u.department_id=d.id and (u.demo or not $2)) as faculty,
+      (select count(*)::int from users u where u.role='student' and u.active and u.department_id=d.id and (u.demo or not $2)) as students,
+      (select count(*)::int from courses c where c.department_id=d.id and not c.archived) as courses,
+      (select count(*)::int from batches b join courses c on c.id=b.course_id where c.department_id=d.id and not c.archived and b.instructor_id is null) as no_teacher,
+      (select round(avg(t.pct)::numeric,1)::float8 from attempts t join assessments a on a.id=t.assessment_id join courses c on c.id=a.course_id where c.department_id=d.id and t.counts and t.submitted_at is not null) as average,
+      (select round(100.0*count(*) filter (where a.status in ('present','late'))/nullif(count(*) filter (where a.status <> 'excused'),0))::int from attendance a join class_sessions k on k.id=a.session_id join courses c on c.id=k.course_id where c.department_id=d.id) as attendance
+    from departments d where $1::int is null or d.id=$1::int order by d.school desc, d.id`, [req.user.department_id, req.user.shared]);
+  const mains = req.user.department_id ? [] : await many("select id, name from users where role='admin' and active and department_id is null and (demo or not $1) order by name", [req.user.shared]);
+  res.json({ departments: list, main: !req.user.department_id, mains });
+});
+r.post('/admin/departments', admin, mainAdmin, async (req, res) => {
+  const b = check(Department, req.body);
+  const d = await one('insert into departments (school, code, name) values ($1,$2,$3) returning id', [b.school, b.code, b.name]);
+  await log(req.user.id, 'department.create', b.name);
+  res.status(201).json(d);
+});
+r.patch('/admin/departments/:id', admin, mainAdmin, async (req, res) => {
+  const d = await departmentFor(req.user, req.params.id), b = { ...d, ...check(Department.partial(), req.body) };
+  await one('update departments set school=$2, code=$3, name=$4 where id=$1 returning id', [d.id, b.school, b.code, b.name]);
+  await log(req.user.id, 'department.update', b.name);
+  res.json({ ok: true });
+});
+r.delete('/admin/departments/:id', admin, mainAdmin, async (req, res) => {
+  const d = await departmentFor(req.user, req.params.id);
+  if (await one('select 1 from users where department_id=$1 union all select 1 from courses where department_id=$1 union all select 1 from sections where department_id=$1 limit 1', [d.id])) fail(409, 'This department still has people, courses or sections, so it cannot be deleted.');
+  await one('delete from departments where id=$1 returning id', [d.id]);
+  await log(req.user.id, 'department.delete', d.name);
+  res.json({ ok: true });
+});
+
+/** One department on one page: a grid with a row for each subject and a column for each section. */
+r.get('/admin/departments/:id', admin, async (req, res) => {
+  const d = await departmentFor(req.user, req.params.id), p = [d.id, req.user.shared];
+  const [heads, sections, courses, teaching, faculty] = [
+    await many("select id, name, email from users where role='admin' and active and department_id=$1 and (demo or not $2) order by name", p),
+    await many("select s.id, s.name, s.year, (select count(*)::int from users u where u.section_id=s.id and u.active and (u.demo or not $2)) as students from sections s where s.department_id=$1 order by s.name", p),
+    await many('select id, code, title from courses where department_id=$1 and not archived order by code', [d.id]),
+    await many('select b.id, b.course_id, b.section_id, b.instructor_id, u.name as teacher, coalesce(u.active, false) as active from batches b join courses c on c.id=b.course_id left join users u on u.id=b.instructor_id where c.department_id=$1 and b.section_id is not null', [d.id]),
+    await many(`select u.id, u.name, u.email, (select count(*)::int from batches b join courses c on c.id=b.course_id where b.instructor_id=u.id and not c.archived) as classes from users u where u.role='instructor' and u.active and u.department_id=$1 and (u.demo or not $2) order by u.name`, p),
+  ];
+  const unplaced = await one("select count(*)::int as n from users where role='student' and active and department_id=$1 and section_id is null and (demo or not $2)", p);
+  res.json({ ...d, heads, sections, courses, teaching, faculty, unplaced: unplaced.n });
+});
+
+const Section = z.object({ name: text(40), year: z.number().int().min(1).max(6).default(1) });
+r.post('/admin/departments/:id/sections', admin, async (req, res) => {
+  const d = await departmentFor(req.user, req.params.id), b = check(Section, req.body);
+  const s = await one('insert into sections (department_id, name, year) values ($1,$2,$3) returning id', [d.id, b.name, b.year]);
+  await log(req.user.id, 'section.create', `${d.code} ${b.name}`);
+  res.status(201).json(s);
+});
+r.patch('/admin/sections/:id', admin, async (req, res) => {
+  const s = await sectionFor(req.user, req.params.id), b = { ...s, ...check(Section.partial(), req.body) };
+  await tx(async (c) => {
+    await c.query('update sections set name=$2, year=$3 where id=$1', [s.id, b.name, b.year]);
+    await c.query('update batches set name=$2 where section_id=$1', [s.id, b.name]);
+    await log(req.user.id, 'section.update', `${s.department} ${b.name}`, c);
+  });
+  res.json({ ok: true });
+});
+r.delete('/admin/sections/:id', admin, async (req, res) => {
+  const s = await sectionFor(req.user, req.params.id);
+  if (await one('select 1 from users where section_id=$1 union all select 1 from batches where section_id=$1 limit 1', [s.id])) fail(409, 'This section still has students or subjects. Remove them first.');
+  await one('delete from sections where id=$1 returning id', [s.id]);
+  await log(req.user.id, 'section.delete', `${s.department} ${s.name}`);
+  res.json({ ok: true });
+});
+/** Who is in this section, and who in the department could be added. */
+r.get('/admin/sections/:id/students', admin, async (req, res) => {
+  const s = await sectionFor(req.user, req.params.id);
+  res.json(await many(`select u.id, u.name, u.roll_no, u.section_id=$1 as enrolled, x.name as section from users u left join sections x on x.id=u.section_id
+    where u.role='student' and u.active and u.department_id=$2 and sees_person($3, u.id) order by u.roll_no`, [s.id, s.department_id, req.user.id]));
+});
+r.put('/admin/sections/:id/students', admin, async (req, res) => {
+  const s = await sectionFor(req.user, req.params.id);
+  const { student_ids } = check(z.object({ student_ids: z.array(z.number().int()).max(2000) }), req.body);
+  await tx(async (c) => {
+    const ok = (await many("select id from users where id = any($1::int[]) and role='student' and department_id=$2 and sees_person($3, id)", [student_ids, s.department_id, req.user.id], c)).map((x) => x.id);
+    if (ok.length !== new Set(student_ids).size) fail(400, 'One of these students is not in this department.');
+    const gone = (await many('select id from users where section_id=$1 and not (id = any($2::int[])) and sees_person($3, id)', [s.id, ok, req.user.id], c)).map((x) => x.id);
+    await placeStudents(c, null, gone);
+    await placeStudents(c, s, ok);
+    await log(req.user.id, 'section.students', `${s.department} ${s.name} now has ${ok.length} students`, c);
+  });
+  res.json({ ok: true });
+});
+/** Gives a subject to a section and chooses its teacher. Everyone in the section is enrolled by the same step. */
+r.put('/admin/sections/:id/subjects/:course', admin, async (req, res) => {
+  const s = await sectionFor(req.user, req.params.id);
+  const { instructor_id } = check(z.object({ instructor_id: z.number().int().nullable() }), req.body);
+  const c = await one('select * from courses where id=$1 and department_id=$2 and not archived', [id(req.params.course), s.department_id]);
+  if (!c) fail(404, 'Course not found in this department');
+  const u = instructor_id ? await one("select id, name from users where id=$1 and role='instructor' and active and sees_person($2, id)", [instructor_id, req.user.id]) : null;
+  if (instructor_id && !u) fail(400, 'Choose an active instructor of this department.');
+  await tx(async (t) => {
+    await t.query('insert into batches (course_id, section_id, name, instructor_id) values ($1,$2,$3,$4) on conflict (course_id, section_id) do update set instructor_id=excluded.instructor_id', [c.id, s.id, s.name, instructor_id]);
+    await syncStudents(t, (await many('select id from users where section_id=$1', [s.id], t)).map((x) => x.id));
+    await log(req.user.id, 'section.teacher', `${c.code} ${s.name}: ${u?.name ?? 'no instructor yet'}`, t);
+  });
+  res.json({ ok: true });
+});
+r.delete('/admin/sections/:id/subjects/:course', admin, async (req, res) => {
+  const s = await sectionFor(req.user, req.params.id);
+  const b = await one('select b.id, c.code from batches b join courses c on c.id=b.course_id where b.section_id=$1 and b.course_id=$2', [s.id, id(req.params.course)]);
+  if (!b) fail(404, 'This section does not have that subject.');
+  if (await one('select 1 from class_sessions where batch_id=$1 union all select 1 from assignments where batch_id=$1 union all select 1 from assessment_batches where batch_id=$1 limit 1', [b.id])) fail(409, 'This section already has classes, assignments or tests in this subject, so the records stay. You can change the instructor instead.');
+  await tx(async (t) => {
+    await t.query('delete from enrollments where batch_id=$1', [b.id]);
+    await t.query('delete from batches where id=$1', [b.id]);
+    await log(req.user.id, 'section.teacher', `${b.code} is no longer taught to ${s.name}`, t);
+  });
+  res.json({ ok: true });
+});
+export default r;

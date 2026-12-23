@@ -1,0 +1,70 @@
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import path from 'node:path';
+import fs from 'node:fs';
+import { init, one } from './db.js';
+import { WEB, requireUser, ticketFor } from './auth.js';
+import { check, fail } from './http.js';
+import { lineFor } from './signal.js';
+import { z } from 'zod';
+import { aiReady, aiLabel } from './ai.js';
+import accounts from './routes/accounts.js';
+import courses from './routes/courses.js';
+import questions from './routes/questions.js';
+import assessments from './routes/assessments.js';
+import student from './routes/student.js';
+import reports from './routes/reports.js';
+import me from './routes/me.js';
+import teach from './routes/teach.js';
+import classroom from './routes/classroom.js';
+import college from './routes/college.js';
+import insights from './routes/insights.js';
+import { afterChange, openStream } from './live.js';
+import community, { open as publicRoutes } from './routes/community.js';
+
+const app = express();
+app.set('trust proxy', 1);
+app.use(helmet({ contentSecurityPolicy: { directives: { 'img-src': ["'self'", 'data:'], 'script-src': ["'self'", 'https://www.google.com/recaptcha/', 'https://www.gstatic.com/recaptcha/'], 'frame-src': ['https://www.google.com/recaptcha/'], 'connect-src': ["'self'", 'https://www.google.com/recaptcha/', 'https://*.firebasedatabase.app', 'https://*.firebaseio.com'], 'upgrade-insecure-requests': null } } }));
+// The session cookie is not sent along by other sites (SameSite). This refuses their requests a second time.
+app.use('/api', (req, res, next) => {
+  if (!WEB || req.get('origin') !== WEB) return next();
+  res.set({ 'Access-Control-Allow-Origin': WEB, Vary: 'Origin', 'Access-Control-Expose-Headers': 'X-Session' });
+  if (req.method !== 'OPTIONS') return next();
+  res.set({ 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Max-Age': '7200' }).status(204).end();
+});
+app.use('/api', (req, _res, next) => { if (!['GET', 'HEAD'].includes(req.method) && req.get('sec-fetch-site') === 'cross-site' && !(WEB && req.get('origin') === WEB)) fail(403, 'This request came from another site.'); next(); });
+app.use(express.json({ limit: '400kb' }));
+app.use(cookieParser());
+
+app.use('/api', async (_req, res, next) => { res.set('Cache-Control', 'no-store'); await init(); next(); });
+app.get('/api/health', async (_req, res) => {
+  await one('select 1');
+  res.json({ ok: true, ai: aiReady() ? aiLabel() : 'not configured' });
+});
+app.use('/api', accounts.open);
+app.use('/api', publicRoutes);
+app.use('/api', requireUser);
+app.get('/api/live/line', (req, res) => res.json({ url: lineFor(req.user) }));
+app.get('/api/live', openStream);
+app.post('/api/ticket', (req, res) => { const { path: to } = check(z.object({ path: z.string().startsWith('/api/').max(600) }), req.body); res.json({ ticket: ticketFor(req.user, to) }); });
+app.use('/api', afterChange);
+for (const r of [accounts.closed, courses, questions, assessments, student, reports, me, teach, community, classroom, insights, college]) app.use('/api', r);
+app.use('/api', () => fail(404, 'Not found'));
+
+// One server can serve the built React app too (Render, Railway, a VPS). Vercel serves it from its CDN.
+const dist = path.resolve('client/dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get('/{*any}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
+
+app.use((err, _req, res, _next) => {
+  let { status, message } = err;
+  if (err.code === '23505') { status = 409; message = 'That already exists. Use a different value.'; }
+  if (err.code === 'P0001') { status = 409; message = 'Only approved exam questions from this course can be used.'; }
+  if (err.code === 'LIMIT_FILE_SIZE') { status = 413; message = 'Files can be at most 4 MB.'; }
+  if (!status || status >= 500) console.error(err);
+  res.status(status || 500).json({ error: status ? message : 'Something went wrong on our side. Please try again.', need: err.need });
+});
+export default app;

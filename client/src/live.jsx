@@ -1,0 +1,51 @@
+import { useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useToast } from './ui.jsx';
+import { api, apart } from './api.js';
+
+/**
+ * Keeps one open line to the server while somebody is signed in. The server says "something changed" and every useLoad()
+ * on the page asks again, so results, tests and announcements appear without a refresh.
+ * The line goes to Firebase Realtime Database when that is set up, and to our own server otherwise.
+ * If the line cannot be opened (some hosts do not allow it), the page simply looks again every 20 seconds.
+ */
+export function LiveUpdates({ quiet }) {
+  const toast = useToast();
+  const go = useNavigate();
+  const now = useRef({}); now.current = { quiet, toast, go };
+  useEffect(() => {
+    let line, again, sleep, missed = false;
+    const tell = (m) => window.dispatchEvent(new CustomEvent('live', { detail: m }));
+    const hear = (m) => {
+      const { quiet: hush, toast: say, go: to } = now.current;
+      tell(m);
+      if (m.title && m.kind !== 'paper' && !hush) say({ text: <><b>{m.title}</b> {m.text}</>, label: m.url && 'Open', act: () => to(m.url) });
+    };
+    const later = () => { clearTimeout(again); again = setTimeout(() => { if (!document.hidden) { tell({ kind: 'refresh' }); open(); } }, 20_000); };
+    // Firebase first repeats the last note, which this page may know already; `last` tells old from new.
+    const viaFirebase = (url) => {
+      let last = null;
+      const got = (e) => { const { path, data } = JSON.parse(e.data) ?? {}; if (path !== '/') return; const first = last === null; if (data?.at > (last ?? 0)) { last = data.at; if (!first) hear(data); } last ??= 0; if (first && missed) tell({ kind: 'refresh' }); missed = false; };
+      line = new EventSource(url); line.addEventListener('put', got);
+      line.addEventListener('cancel', () => { line.close(); later(); });
+      line.onerror = () => { missed = true; if (line.readyState === 2) later(); };
+    };
+    const open = async () => {
+      line?.close(); line = { readyState: 0, close: () => { gone = true; } };
+      let gone = false;
+      const { url } = await api('/live/line').catch(() => ({}));
+      if (gone) return;
+      if (url) return viaFirebase(url);
+      if (apart) { line = { readyState: 2, close: () => {} }; return later(); }
+      line = new EventSource('/api/live');
+      line.addEventListener('ready', () => { if (missed) tell({ kind: 'refresh' }); missed = false; });
+      line.onmessage = (e) => hear(JSON.parse(e.data));
+      line.onerror = () => { missed = true; if (line.readyState === 2) later(); };
+    };
+    // A tab in the background gives its line back after a minute, because browsers allow only a few per site.
+    const seen = () => { clearTimeout(sleep); if (document.hidden) sleep = setTimeout(() => { missed = true; line.close(); line = { readyState: 2, close: () => {} }; }, 60_000); else if (line.readyState === 2) open(); };
+    open(); document.addEventListener('visibilitychange', seen);
+    return () => { line.close(); clearTimeout(again); clearTimeout(sleep); document.removeEventListener('visibilitychange', seen); };
+  }, []);
+  return null;
+}

@@ -1,0 +1,41 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { LETTERS, dateTime, num, post, useLoad } from '../api.js';
+import { PaperCheck } from './TestReport.jsx';
+import { ConfirmButton, Load, Outcome, Title, TopicBars, useAction } from '../ui.jsx';
+
+function CertificateButton({ r }) {
+  const go = useNavigate();
+  const [run, busy] = useAction();
+  if (r.certificate) return <Link className="btn primary" to={`/verify/${r.certificate}`}>See certificate</Link>;
+  return <ConfirmButton className="btn primary" disabled={busy} title="Create a certificate?" text="Anyone you give its code to can see your name, this test, your score and the date." yes="Create certificate" onYes={async () => { const c = await run(() => post(`/attempts/${r.id}/certificate`)); if (c) go(`/verify/${c.code}`); }}>Get certificate</ConfirmButton>;
+}
+function ReportQuestion({ attempt, q, sent, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [run, busy] = useAction();
+  if (sent) return <p className="hint no-print">You reported this question to your instructor.</p>;
+  if (!open) return <button className="link-btn no-print" onClick={() => setOpen(true)}>Something wrong with this question?</button>;
+  return <form className="inline no-print" onSubmit={async (e) => { e.preventDefault(); if (await run(() => post(`/attempts/${attempt}/report`, { question_id: q.id, note: e.target.note.value }), 'Sent to your instructor')) onDone(); }}><input name="note" autoFocus required minLength={5} maxLength={500} aria-label="What is wrong?" placeholder="What is wrong with it?" /><button className="btn" disabled={busy}>Send</button></form>;
+}
+
+export default function Result({ staff }) {
+  const { id } = useParams();
+  const s = useLoad(staff ? `/teach/attempts/${id}` : `/attempts/${id}/result`);
+  const [only, setOnly] = useState(false);
+  return <Load state={s} what="this result">{(r) => <>
+    <Title back={staff ? [`/assessments/${r.assessment_id}?tab=students`, r.title] : ['/tests', 'Tests']} sub={`${staff ? `${r.name}, ${r.roll_no}. ` : ''}${r.code}, submitted ${dateTime(r.submitted_at)}${r.auto_submitted ? ' automatically' : ''}`} actions={r.released && <>{!staff && r.passed && <CertificateButton r={r} />}<button className="btn" onClick={() => window.print()}>Print</button></>}>{r.title}</Title>
+    {!staff && r.tries?.length > 1 && <nav className="tries no-print" aria-label="Your attempts">{r.tries.map((x) => <Link key={x.id} to={`/results/${x.id}`} aria-current={x.id === r.id ? 'page' : undefined}><b>Attempt {x.attempt_no}</b><span>{x.voided ? 'cancelled' : x.pct != null ? `${x.pct}%${x.counts ? ', counts' : ''}` : r.released ? '' : 'handed in'}</span></Link>)}</nav>}
+    {r.voided && !staff ? <div className="notice bad"><p><strong>Your instructor cancelled this paper.</strong> {r.review_note} It does not count. If you think this is a mistake, talk to your instructor.</p></div>
+    : !r.released ? <div className="notice"><p><strong>Your answers are in.</strong> The score and the correct answers appear on this page the moment your instructor releases the results. You can leave it open.</p><Link className="btn" to="/tests">Back to Tests</Link></div> : <>
+      {staff && <section className="no-print"><h2>{r.counts ? 'During the test' : `Attempt ${r.attempt_no}, a better one counts`}</h2><PaperCheck paper={{ ...r, attempt_id: r.id }} onDone={s.reload} /></section>}
+      <div className="split even"><section className="score"><span className={`stamp ${r.passed ? 'ok' : ''}`}>{Math.round(r.pct)}%</span><p><b className="big-score">{num(r.score)}<i>/{r.max_score}</i></b><Outcome passed={r.passed} /><br /><span className="muted">{r.pass_pct}% needed to pass</span></p></section>
+        <section><h2>By topic</h2><TopicBars rows={r.topics} /></section></div>
+      <section><div className="head-row"><h2>Answers</h2><label className="check"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />Only what went wrong</label></div>
+        <ol className="answers">{r.questions.map((q, n) => (!only || !q.is_correct) && <li key={q.id} value={n + 1}>
+          <p className="q"><b>{q.text}</b><span className={q.is_correct ? 'pass' : 'fail'}>{q.is_correct ? '✓' : '✗'} {num(q.marks_awarded)}/{q.marks}</span></p>
+          <ul>{q.order.map((k, i) => <li key={k} className={k === q.correct ? 'right' : k === q.chosen ? 'wrong' : ''}><span className={`bubble ${k === q.chosen ? 'on' : ''}`}>{LETTERS[i]}</span>{q.options[k]}<em>{k === q.correct ? 'Correct answer' : ''}{k === q.chosen ? (k === q.correct ? `, ${staff ? 'chosen' : 'yours'}` : staff ? 'Chosen' : 'Your answer') : ''}</em></li>)}</ul>
+          {q.chosen == null && <p className="fail">Not answered</p>}
+          {q.explanation && <p className="explain">{q.explanation}</p>}
+          {!staff && <ReportQuestion attempt={r.id} q={q} sent={r.reported.includes(q.id)} onDone={s.reload} />}</li>)}</ol></section></>}
+  </>}</Load>;
+}

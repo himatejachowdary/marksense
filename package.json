@@ -1,0 +1,43 @@
+{
+  "name": "marksense",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Student learning and performance analytics platform",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"node --env-file-if-exists=.env server/index.js 4000\" \"vite\"",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "db:reset": "node --env-file-if-exists=.env server/reset.js",
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@fontsource-variable/azeret-mono": "^5.3.1",
+    "@fontsource-variable/host-grotesk": "^5.3.1",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "lenis": "^1.3.32",
+    "lucide-react": "^1.96.0",
+    "multer": "^2.5.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "unpdf": "^3.1.0",
+    "uqr": "^0.1.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.4.0",
+    "concurrently": "^10.1.0",
+    "vite": "^8.4.5"
+  }
+}

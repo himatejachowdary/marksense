@@ -1,0 +1,41 @@
+# The API and its database on Render. The website itself is on Firebase Hosting (firebase.json).
+# Render reads this file when you choose New > Blueprint. See docs/DEPLOY.md.
+databases:
+  - name: marksense-db
+    plan: free # Render deletes a free database some weeks after its creation, see docs/DEPLOY.md
+    region: singapore
+services:
+  - type: web
+    name: marksense-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: WEB_ORIGIN
+        value: https://marksense.web.app
+      - key: FIREBASE_DATABASE_URL
+        value: https://rollbook-12232132-default-rtdb.asia-southeast1.firebasedatabase.app
+      - key: FIREBASE_SERVER_EMAIL
+        value: server@rollbook-12232132.firebaseapp.com
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: marksense-db
+          property: connectionString
+      # You type these in on Render. They are never stored in this file.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: FIREBASE_SERVER_PASSWORD
+        sync: false
+      # Add later under Environment, when you have them: AI_BASE_URL, AI_API_KEY, AI_MODEL, BREVO_API_KEY, MAIL_FROM,
+      # RECAPTCHA_SITE_KEY, RECAPTCHA_SECRET, CONTACT_EMAIL. The app works without each of them.

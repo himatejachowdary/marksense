@@ -1,0 +1,524 @@
+// Whole database structure. Kept as a JS string so serverless bundlers always include it.
+export const SCHEMA = `
+create table users (
+  id serial primary key,
+  name text not null,
+  email text not null unique,
+  password_hash text,        -- only demo and local accounts; everyone else signs in through Firebase
+  firebase_uid text unique,
+  role text not null check (role in ('admin','instructor','student')),
+  roll_no text unique,
+  active boolean not null default true,
+  shared boolean not null default false,      -- demo accounts used by many visitors: their sign-in cannot be changed
+  must_change_password boolean not null default false,
+  invited_at timestamptz,
+  extra_time_pct int not null default 0 check (extra_time_pct between 0 and 100), -- exam accommodation
+  weekly_goal int not null default 4 check (weekly_goal between 1 and 7),
+  token_version int not null default 0,
+  consent_at timestamptz,          -- when the person accepted the privacy notice
+  deletion_requested_at timestamptz,
+  notified_at timestamptz not null default now() - interval '14 days', -- notifications read up to here
+  created_at timestamptz not null default now()
+);
+
+create table courses (
+  id serial primary key,
+  code text not null unique,
+  title text not null,
+  description text not null default '',
+  instructor_id int references users(id),
+  archived boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table enrollments (
+  course_id int not null references courses(id) on delete cascade,
+  student_id int not null references users(id) on delete cascade,
+  primary key (course_id, student_id)
+);
+create index on enrollments (student_id);
+
+create table topics (
+  id serial primary key,
+  course_id int not null references courses(id) on delete cascade,
+  name text not null,
+  unique (course_id, name)
+);
+
+create table materials (
+  id serial primary key,
+  course_id int not null references courses(id) on delete cascade,
+  topic_id int references topics(id) on delete set null,
+  title text not null,
+  kind text not null check (kind in ('note','file','link')),
+  body text,                 -- note text, or text extracted from the uploaded file
+  url text,
+  file_name text,
+  mime text,
+  file_data bytea,           -- files live in Postgres: serverless hosts have no disk
+  created_at timestamptz not null default now()
+);
+create index on materials (course_id);
+
+create table announcements (
+  id serial primary key,
+  course_id int not null references courses(id) on delete cascade,
+  author_id int references users(id) on delete set null,
+  body text not null,
+  created_at timestamptz not null default now()
+);
+create index on announcements (course_id, created_at);
+
+create table material_notes (  -- private to the student who wrote them
+  material_id int not null references materials(id) on delete cascade,
+  student_id int not null references users(id) on delete cascade,
+  body text not null,
+  updated_at timestamptz not null default now(),
+  primary key (material_id, student_id)
+);
+
+create table doubts (
+  id serial primary key,
+  course_id int not null references courses(id) on delete cascade,
+  topic_id int references topics(id) on delete set null,
+  author_id int references users(id) on delete set null,
+  title text not null,
+  body text not null default '',
+  accepted_reply int,
+  created_at timestamptz not null default now()
+);
+create index on doubts (course_id, created_at);
+create table doubt_replies (
+  id serial primary key,
+  doubt_id int not null references doubts(id) on delete cascade,
+  author_id int references users(id) on delete set null,
+  body text not null,
+  created_at timestamptz not null default now()
+);
+create index on doubt_replies (doubt_id);
+
+create table material_views (
+  material_id int not null references materials(id) on delete cascade,
+  student_id int not null references users(id) on delete cascade,
+  first_opened timestamptz not null default now(),
+  primary key (material_id, student_id)
+);
+
+create table questions (
+  id serial primary key,
+  course_id int not null references courses(id) on delete cascade,
+  topic_id int not null references topics(id),
+  text text not null,
+  options jsonb not null check (jsonb_array_length(options) = 4),
+  correct int not null check (correct between 0 and 3),
+  explanation text not null default '',
+  difficulty text not null check (difficulty in ('easy','medium','hard')),
+  source text not null default 'manual' check (source in ('manual','ai')),
+  generator text,            -- model name, or 'offline drafter'
+  status text not null default 'approved' check (status in ('pending','approved','rejected')),
+  pool text not null default 'exam' check (pool in ('exam','practice')),
+  material_id int references materials(id) on delete set null,
+  source_quote text,         -- sentence of the material the question rests on
+  quote_verified boolean,    -- did we actually find that sentence in the material?
+  created_by int references users(id),
+  reviewed_by int references users(id),
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index on questions (course_id, status);
+create index on questions (topic_id);
+
+create table assessments (
+  id serial primary key,
+  course_id int not null references courses(id) on delete cascade,
+  title text not null,
+  instructions text not null default '',
+  duration_min int not null check (duration_min between 1 and 300),
+  pass_pct int not null check (pass_pct between 1 and 100),
+  negative_pct int not null default 0 check (negative_pct between 0 and 100),
+  shuffle boolean not null default true,
+  opens_at timestamptz not null,
+  closes_at timestamptz not null,
+  status text not null default 'draft' check (status in ('draft','published')),
+  release_mode text not null default 'manual' check (release_mode in ('manual','on_close')),
+  released_at timestamptz,
+  created_at timestamptz not null default now(),
+  check (closes_at > opens_at)
+);
+create index on assessments (course_id);
+
+create table assessment_questions (
+  assessment_id int not null references assessments(id) on delete cascade,
+  question_id int not null references questions(id),
+  position int not null,
+  marks int not null default 1 check (marks between 1 and 20),
+  primary key (assessment_id, question_id)
+);
+
+create table attempts (
+  id serial primary key,
+  assessment_id int not null references assessments(id),
+  student_id int not null references users(id),
+  layout jsonb not null,     -- [{q: questionId, o: [2,0,3,1]}] this student's own order
+  started_at timestamptz not null default now(),
+  deadline_at timestamptz not null,
+  submitted_at timestamptz,
+  auto_submitted boolean not null default false,
+  focus_losses int not null default 0,
+  score double precision,
+  max_score double precision,
+  pct double precision,
+  passed boolean,
+  unique (assessment_id, student_id)   -- one attempt each, enforced by the database
+);
+create index on attempts (student_id);
+
+create table answers (
+  attempt_id int not null references attempts(id) on delete cascade,
+  question_id int not null references questions(id),
+  chosen int check (chosen between 0 and 3),
+  flagged boolean not null default false,
+  is_correct boolean,
+  marks_awarded double precision,
+  primary key (attempt_id, question_id)
+);
+
+create table question_reports ( -- a student thinks a question or its answer key is wrong
+  id serial primary key,
+  question_id int not null references questions(id) on delete cascade,
+  student_id int not null references users(id) on delete cascade,
+  note text not null,
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz,
+  unique (question_id, student_id)
+);
+create table certificates (
+  code text primary key,
+  attempt_id int not null unique references attempts(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+create table practice_answers (
+  id serial primary key,
+  student_id int not null references users(id) on delete cascade,
+  question_id int not null references questions(id) on delete cascade,
+  chosen int not null,
+  is_correct boolean not null,
+  created_at timestamptz not null default now()
+);
+create index on practice_answers (student_id, question_id);
+
+create table study_plans (
+  student_id int not null references users(id) on delete cascade,
+  topic_id int not null references topics(id) on delete cascade,
+  body text not null,
+  generator text not null,
+  created_at timestamptz not null default now(),
+  primary key (student_id, topic_id)
+);
+
+create table activity (
+  id serial primary key,
+  user_id int references users(id) on delete set null,
+  action text not null,
+  detail text not null default '',
+  created_at timestamptz not null default now()
+);
+create index on activity (user_id, action, created_at);
+
+-- Second line of defence for "AI questions must be approved before publishing":
+-- even buggy API code cannot attach an unapproved question to an assessment.
+create function require_approved_question() returns trigger language plpgsql as $$
+begin
+  if not exists (
+    select 1 from questions q join assessments a on a.id = new.assessment_id
+    where q.id = new.question_id and q.status = 'approved' and q.pool = 'exam' and q.course_id = a.course_id
+  ) then
+    raise exception 'question % is not an approved exam question of this course', new.question_id
+      using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+create trigger approved_only before insert or update on assessment_questions
+  for each row execute function require_approved_question();
+
+-- Where each assessment is in its life, and whether students may see answers.
+create view assessment_state as
+select a.*,
+  case when a.status = 'draft' then 'draft'
+       when now() < a.opens_at then 'scheduled'
+       when now() < a.closes_at then 'open'
+       else 'closed' end as phase,
+  (a.status = 'published' and now() >= a.closes_at and
+    (a.released_at is not null or a.release_mode = 'on_close')) as released,
+  (select count(*)::int from assessment_questions x where x.assessment_id = a.id) as question_count,
+  (select coalesce(sum(marks),0)::int from assessment_questions x where x.assessment_id = a.id) as total_marks
+from assessments a;
+
+-- Every topic percentage in the product comes from this one view.
+-- Unanswered questions count as wrong. Negative marks do not lower topic mastery.
+create view topic_scores as
+select t.student_id, s.course_id, s.id as assessment_id, s.released, t.submitted_at,
+  q.topic_id,
+  sum(aq.marks)::int as marks,
+  sum(case when an.is_correct then aq.marks else 0 end)::int as earned,
+  count(*)::int as asked,
+  count(*) filter (where an.is_correct)::int as correct
+from attempts t
+join assessment_state s on s.id = t.assessment_id
+join assessment_questions aq on aq.assessment_id = s.id
+join questions q on q.id = aq.question_id
+left join answers an on an.attempt_id = t.id and an.question_id = q.id
+where t.submitted_at is not null
+group by t.student_id, s.course_id, s.id, s.released, t.submitted_at, q.topic_id;
+`;
+
+/** Changes made after the first release. Safe to run at every start, on new and on existing databases. */
+export const UPGRADE = `
+alter table users add column if not exists mail_on boolean not null default false; -- sign-in codes by email, sent to code_email
+alter table users add column if not exists code_email text;
+alter table users add column if not exists mail_to text;   -- where the last code went
+alter table users add column if not exists mail_code text; -- hashed
+alter table users add column if not exists mail_tries int not null default 0;
+alter table users add column if not exists mail_at timestamptz;
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'users' and column_name = 'demo') then
+    -- demo: fictional people, and everyone added by the public demo admin. That admin can manage only these.
+    alter table users add column demo boolean not null default false;
+    update users set demo = true where shared or email like '%@rollbook.test';
+    alter table users add column totp_secret text;            -- encrypted, see twostep.js
+    alter table users add column totp_on boolean not null default false;
+    alter table users add column totp_step bigint not null default 0; -- last code used, so none works twice
+    alter table users add column recovery_codes text[] not null default '{}'; -- hashed
+    create table sign_ins (
+      id serial primary key,
+      user_id int references users(id) on delete cascade,
+      email_hash text not null,
+      ok boolean not null,
+      device text not null,
+      at timestamptz not null default now()
+    );
+    create index on sign_ins (email_hash, at);
+  end if;
+  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'assessments' and column_name = 'max_attempts') then
+    alter table assessments add column max_attempts int not null default 1 check (max_attempts between 1 and 5);
+    alter table assessments add column guard boolean not null default false;  -- full screen, and no copying
+    -- A student may sit a test more than once if the instructor allows it. The best paper counts.
+    alter table attempts drop constraint attempts_assessment_id_student_id_key;
+    alter table attempts add column attempt_no int not null default 1;
+    alter table attempts add column counts boolean not null default true; -- exactly one per student and test, see recount()
+    alter table attempts add column voided boolean not null default false;
+    alter table attempts add column review text check (review in ('cleared','cancelled'));
+    alter table attempts add column review_note text;
+    alter table attempts add column reviewed_by int references users(id) on delete set null;
+    alter table attempts add column device text;               -- random mark of the browser that opened the paper, hashed
+    alter table attempts add unique (assessment_id, student_id, attempt_no);
+    create unique index one_open_paper on attempts (assessment_id, student_id) where submitted_at is null;
+    create unique index one_paper_counts on attempts (assessment_id, student_id) where counts;
+    create table extra_attempts ( -- one more chance for one student, for example after a power cut
+      assessment_id int not null references assessments(id) on delete cascade,
+      student_id int not null references users(id) on delete cascade,
+      extra int not null default 1,
+      primary key (assessment_id, student_id)
+    );
+    create table attempt_events ( -- what the test page noticed: see integrity.js
+      id serial primary key,
+      attempt_id int not null references attempts(id) on delete cascade,
+      kind text not null,
+      seconds int,
+      at timestamptz not null default now()
+    );
+    create index on attempt_events (attempt_id);
+    alter table material_views add column pct int not null default 0 check (pct between 0 and 100); -- how far a note was read
+    update material_views set pct = 100;
+    drop view topic_scores; drop view assessment_state;
+-- Where each assessment is in its life, and whether students may see answers.
+create view assessment_state as
+select a.*,
+  case when a.status = 'draft' then 'draft'
+       when now() < a.opens_at then 'scheduled'
+       when now() < a.closes_at then 'open'
+       else 'closed' end as phase,
+  (a.status = 'published' and now() >= a.closes_at and
+    (a.released_at is not null or a.release_mode = 'on_close')) as released,
+  (select count(*)::int from assessment_questions x where x.assessment_id = a.id) as question_count,
+  (select coalesce(sum(marks),0)::int from assessment_questions x where x.assessment_id = a.id) as total_marks
+from assessments a;
+
+-- Every topic percentage in the product comes from this one view.
+-- Unanswered questions count as wrong. Negative marks do not lower topic mastery.
+create view topic_scores as
+select t.student_id, s.course_id, s.id as assessment_id, s.released, t.submitted_at,
+  q.topic_id,
+  sum(aq.marks)::int as marks,
+  sum(case when an.is_correct then aq.marks else 0 end)::int as earned,
+  count(*)::int as asked,
+  count(*) filter (where an.is_correct)::int as correct
+from attempts t
+join assessment_state s on s.id = t.assessment_id
+join assessment_questions aq on aq.assessment_id = s.id
+join questions q on q.id = aq.question_id
+left join answers an on an.attempt_id = t.id and an.question_id = q.id
+where t.submitted_at is not null and t.counts
+group by t.student_id, s.course_id, s.id, s.released, t.submitted_at, q.topic_id;
+  end if;
+  if to_regclass(current_schema() || '.batches') is null then
+    create table batches ( -- sections of a course, such as Morning and Evening
+      id serial primary key,
+      course_id int not null references courses(id) on delete cascade,
+      name text not null,
+      unique (course_id, name)
+    );
+    alter table enrollments add column batch_id int references batches(id) on delete set null;
+    create table class_sessions (
+      id serial primary key,
+      course_id int not null references courses(id) on delete cascade,
+      batch_id int references batches(id) on delete cascade,   -- null: the whole course
+      title text not null,
+      starts_at timestamptz not null,
+      duration_min int not null check (duration_min between 10 and 480),
+      place text not null default '',      -- a room
+      link text,                           -- or a meeting address
+      created_by int references users(id) on delete set null,
+      created_at timestamptz not null default now()
+    );
+    create index on class_sessions (course_id, starts_at);
+    create table attendance (
+      session_id int not null references class_sessions(id) on delete cascade,
+      student_id int not null references users(id) on delete cascade,
+      status text not null check (status in ('present','late','absent','excused')),
+      marked_by int references users(id) on delete set null,
+      marked_at timestamptz not null default now(),
+      primary key (session_id, student_id)
+    );
+    create index on attendance (student_id);
+    create table assignments (
+      id serial primary key,
+      course_id int not null references courses(id) on delete cascade,
+      batch_id int references batches(id) on delete cascade,
+      topic_id int references topics(id) on delete set null,
+      title text not null,
+      body text not null default '',
+      max_marks int not null check (max_marks between 1 and 100),
+      due_at timestamptz not null,
+      allow_late boolean not null default true,
+      created_by int references users(id) on delete set null,
+      created_at timestamptz not null default now()
+    );
+    create index on assignments (course_id, due_at);
+    create table submissions (
+      id serial primary key,
+      assignment_id int not null references assignments(id) on delete cascade,
+      student_id int not null references users(id) on delete cascade,
+      body text not null default '',
+      link text,
+      file_name text,
+      mime text,
+      file_data bytea,
+      submitted_at timestamptz not null default now(),
+      marks double precision check (marks >= 0),
+      feedback text not null default '',
+      marked_by int references users(id) on delete set null,
+      marked_at timestamptz,
+      unique (assignment_id, student_id)
+    );
+    create index on submissions (student_id);
+    create table polls (
+      id serial primary key,
+      course_id int not null references courses(id) on delete cascade,
+      question text not null,
+      options jsonb not null check (jsonb_array_length(options) between 2 and 6),
+      closes_at timestamptz not null,
+      created_by int references users(id) on delete set null,
+      created_at timestamptz not null default now()
+    );
+    create index on polls (course_id);
+    create table poll_votes ( -- one vote each; staff see totals, never who chose what
+      poll_id int not null references polls(id) on delete cascade,
+      student_id int not null references users(id) on delete cascade,
+      choice int not null check (choice between 0 and 5),
+      primary key (poll_id, student_id)
+    );
+    create table bin ( -- deleted materials and announcements, so that an admin can put them back
+      id serial primary key,
+      kind text not null check (kind in ('material','announcement')),
+      course_id int not null references courses(id) on delete cascade,
+      title text not null,
+      data jsonb not null,
+      deleted_by int references users(id) on delete set null,
+      deleted_at timestamptz not null default now()
+    );
+  end if;
+  if to_regclass(current_schema() || '.departments') is null then
+    -- The college: departments have sections, sections have students, and a teacher is chosen for each subject of each section.
+    create table departments (
+      id serial primary key,
+      school text not null,              -- School of Engineering, School of Allied Health Sciences
+      code text not null unique,
+      name text not null unique,
+      created_at timestamptz not null default now()
+    );
+    create table sections (
+      id serial primary key,
+      department_id int not null references departments(id) on delete cascade,
+      name text not null,                -- Alpha, Beta, Gamma
+      year int not null default 1 check (year between 1 and 6),
+      unique (department_id, name)
+    );
+    -- An admin without a department is a main admin. With one, they are the head of that department.
+    alter table users add column department_id int references departments(id) on delete set null;
+    alter table users add column section_id int references sections(id) on delete set null;
+    create index on users (section_id);
+    alter table courses add column department_id int references departments(id) on delete set null;
+    -- A batch is now "this subject, taught to this section, by this teacher".
+    alter table batches add column section_id int references sections(id) on delete cascade;
+    alter table batches add column instructor_id int references users(id) on delete set null;
+    alter table batches add unique (course_id, section_id);
+    create index on batches (instructor_id);
+    create index on enrollments (batch_id);
+    update batches b set instructor_id = c.instructor_id from courses c where c.id = b.course_id;
+    create table assessment_batches (    -- who a test is for. No rows: everyone in the course
+      assessment_id int not null references assessments(id) on delete cascade,
+      batch_id int not null references batches(id) on delete cascade,
+      primary key (assessment_id, batch_id)
+    );
+    alter table announcements add column batch_id int references batches(id) on delete cascade;
+    alter table polls add column batch_id int references batches(id) on delete cascade;
+    alter table doubts add column batch_id int references batches(id) on delete set null;
+    update doubts d set batch_id = e.batch_id from enrollments e where e.course_id = d.course_id and e.student_id = d.author_id;
+  end if;
+end $$;
+
+-- Who may see what. Every route asks these functions, so the rule for a person is written in one place.
+-- uid is always the person who is asking.
+
+-- All sections of a course: main admins, the head of its department, and a teacher who has the whole course.
+create or replace function whole_course(uid int, cid int) returns boolean language sql stable as $f$
+  select exists (select 1 from users u, courses c where u.id = uid and c.id = cid and
+    ((u.role = 'admin' and (u.department_id is null or u.department_id = c.department_id)) or (u.role = 'instructor' and c.instructor_id = uid))) $f$;
+create or replace function sees_course(uid int, cid int) returns boolean language sql stable as $f$
+  select whole_course(uid, cid) or exists (select 1 from batches b where b.course_id = cid and b.instructor_id = uid)
+    or exists (select 1 from enrollments e where e.course_id = cid and e.student_id = uid) $f$;
+-- Something made for one section. A null batch means it is for the whole course.
+create or replace function sees_batch(uid int, cid int, bid int) returns boolean language sql stable as $f$
+  select case when bid is null then sees_course(uid, cid) else whole_course(uid, cid)
+    or exists (select 1 from batches b where b.id = bid and b.instructor_id = uid)
+    or exists (select 1 from enrollments e where e.course_id = cid and e.student_id = uid and e.batch_id = bid) end $f$;
+-- One student's marks and work in one course. only_batch narrows it down to one section; 0 means all.
+create or replace function sees_seat(uid int, cid int, sid int, only_batch int default 0) returns boolean language sql stable as $f$
+  select (uid = sid or whole_course(uid, cid) or exists (select 1 from enrollments e join batches b on b.id = e.batch_id where e.course_id = cid and e.student_id = sid and b.instructor_id = uid))
+    and (only_batch = 0 or exists (select 1 from enrollments e where e.course_id = cid and e.student_id = sid and e.batch_id = only_batch)) $f$;
+create or replace function test_for(aid int, bid int) returns boolean language sql stable as $f$
+  select not exists (select 1 from assessment_batches x where x.assessment_id = aid) or exists (select 1 from assessment_batches x where x.assessment_id = aid and x.batch_id = bid) $f$;
+create or replace function sees_test(uid int, aid int) returns boolean language sql stable as $f$
+  select exists (select 1 from assessments a where a.id = aid and case when exists (select 1 from assessment_batches x where x.assessment_id = aid)
+    then exists (select 1 from assessment_batches x where x.assessment_id = aid and sees_batch(uid, a.course_id, x.batch_id)) else sees_course(uid, a.course_id) end) $f$;
+-- Which people an admin manages. The public demo admins reach fictional people only.
+create or replace function sees_person(uid int, pid int) returns boolean language sql stable as $f$
+  select exists (select 1 from users a, users p where a.id = uid and p.id = pid and a.role = 'admin' and (p.demo or not a.shared) and (a.department_id is null or a.department_id = p.department_id)) $f$;
+-- The teacher a student has, or all teachers of a course for staff.
+create or replace function teachers_of(uid int, cid int) returns text language sql stable as $f$
+  select coalesce((select u.name from enrollments e join batches b on b.id = e.batch_id join users u on u.id = b.instructor_id where e.course_id = cid and e.student_id = uid),
+    (select string_agg(distinct u.name, ', ') from batches b join users u on u.id = b.instructor_id where b.course_id = cid and sees_batch(uid, cid, b.id) and not exists (select 1 from enrollments e where e.course_id = cid and e.student_id = uid)),
+    (select u.name from courses c join users u on u.id = c.instructor_id where c.id = cid)) $f$;
+`;

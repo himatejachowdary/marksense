@@ -1,0 +1,88 @@
+import { many, one } from './db.js';
+import { sweepExpired } from './grading.js';
+import { signal, signalReady } from './signal.js';
+
+// Live updates over one long HTTP response per open page (server-sent events).
+// A message only says "something changed, look again" plus a title. The page then asks the normal API,
+// so every access rule still applies and no mark ever travels through here.
+//
+// The list of open pages lives in this process. That suits one server (Render, a VPS, a laptop).
+// With Firebase Realtime Database set up (signal.js) the same messages go through there instead: that also works with
+// several servers, and when the website and the API have different addresses.
+// With neither, /api/live answers 204 and pages look again every 20 seconds.
+const pages = new Set();
+export const openPages = () => pages.size;
+const PING = 25_000, LIFE = 30 * 60_000; // reconnecting every half hour repeats the sign-in check
+
+export function openStream(req, res) {
+  if (process.env.VERCEL) return res.status(204).end();
+  const page = { user: req.user.id, res };
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders();
+  res.write('retry: 3000\nevent: ready\ndata: {}\n\n');
+  pages.add(page);
+  const ping = setInterval(() => res.write(': still here\n\n'), PING), end = setTimeout(() => res.end(), LIFE);
+  res.on('close', () => { clearInterval(ping); clearTimeout(end); pages.delete(page); });
+}
+
+/**
+ * kind: result, test, news, material, class, work, poll, clock, paper, progress or refresh. Anything with a title shows a message on the page.
+ * batches: only for these sections of the course.
+ * to:   'all' (students and staff of the course), 'staff', or { user: id }. Without a course it reaches everyone signed in.
+ * by:   the person who did it. Their pages refresh too, but without the message.
+ */
+export async function publish(kind, { course, batches, to = 'all', by, title, text, url } = {}) {
+  const far = signalReady();
+  if (!pages.size && !far) return;
+  try {
+    if (far) return await signal((await many(
+      `select u.id, u.token_version from users u where u.active and ($4::int is null or u.id = $4) and (u.role <> 'student' or $2::boolean)
+       and case when $1::int is null then true when $3::int[] is null then sees_course(u.id, $1) else exists (select 1 from unnest($3::int[]) b where sees_batch(u.id, $1, b)) end limit 5000`,
+      [course ?? null, to !== 'staff', batches?.[0] ? batches : null, to.user ?? null])).map((u) => [u, u.id === by ? { kind: 'refresh' } : { kind, title, text, url }]));
+    const ids = to.user ? [to.user] : course ? (await many(
+      `select u.id from users u where u.id = any($4::int[]) and u.active and (u.role <> 'student' or $2::boolean)
+       and case when $3::int[] is null then sees_course(u.id, $1) else exists (select 1 from unnest($3::int[]) b where sees_batch(u.id, $1, b)) end`, [course, to === 'all', batches?.[0] ? batches : null, [...new Set([...pages].map((p) => p.user))]])).map((x) => x.id) : null;
+    const who = ids && new Set(ids);
+    for (const p of pages) if (!who || who.has(p.user)) {
+      p.res.write(`data: ${JSON.stringify(p.user === by ? { kind: 'refresh' } : { kind, title, text, url })}\n\n`);
+    }
+  } catch (e) { console.error('live update failed:', e.message); } // never let a notice break the action itself
+}
+const last = new Map();
+/** For things that happen many times a minute, such as saved answers: at most one message every two seconds per test. */
+export function progress(assessmentId, course) {
+  if ((!pages.size && !signalReady()) || last.has(assessmentId)) return;
+  last.set(assessmentId, setTimeout(() => { last.delete(assessmentId); publish('progress', { course, to: 'staff' }); }, 2000).unref());
+}
+
+/** After any change made by staff, the pages of that course look again. Student changes that others can see do the same. */
+export function afterChange(req, res, next) {
+  if (req.method !== 'GET') res.on('finish', () => {
+    if (res.statusCode >= 400 || !req.user || /\/(ask|note|progress|practice)/.test(req.path)) return;
+    if (req.path.startsWith('/admin')) publish('refresh');
+    else if (req.user.seenCourse && (req.user.role !== 'student' || /^\/doubt|\/doubts/.test(req.path))) publish('refresh', { course: req.user.seenCourse });
+  });
+  next();
+}
+
+/** Opening and closing happen by the clock, not by a click, so somebody has to watch the clock. */
+export function watchClock() {
+  let from = null;
+  const look = async () => {
+    try {
+      await sweepExpired();
+      const { now } = await one('select now() as now');
+      if (from && (pages.size || signalReady())) {
+        const rows = await many(`select id, title, course_id, released, (select array_agg(batch_id) from assessment_batches x where x.assessment_id=assessment_state.id) as batches, opens_at > $1 and opens_at <= $2 as opened, closes_at > $1 and closes_at <= $2 as closed
+          from assessment_state where status='published' and ((opens_at > $1 and opens_at <= $2) or (closes_at > $1 and closes_at <= $2))`, [from, now]);
+        for (const a of rows) {
+          if (a.opened && !a.closed) await publish('test', { course: a.course_id, batches: a.batches, title: a.title, text: 'is open now', url: '/tests' });
+          if (a.closed) await publish(a.released ? 'result' : 'refresh', { course: a.course_id, batches: a.batches, title: a.title, text: 'results are out', url: '/tests' });
+        }
+      }
+      from = now;
+    } catch (e) { console.error('clock check failed:', e.message); }
+  };
+  look();
+  return setInterval(look, 5000).unref();
+}
