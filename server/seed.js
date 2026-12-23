@@ -238,15 +238,17 @@ export async function removeOldDemo(c) {
 /**
  * SEED_DEMO=remove: takes the whole sample college out, for a database that real people already use. Demo people go, and
  * everybody whom the demo admin added; the sample courses go with all their content, also what real people did in them.
- * Real people, their own courses and their departments stay.
+ * Real people, their own courses and their departments stay, and so does a sample course that a real person teaches by now.
+ * Once no demo people are left it does nothing, so a course added later may use any code.
  */
 export async function removeDemo(c) {
   const q = (sql) => c.query(sql, [COLLEGE.map((d) => d.code), COLLEGE.flatMap((d) => [...(d.courses ?? []).map((k) => k.code), ...(d.planned ? [d.planned[0]] : [])])]);
-  const { rows: [n] } = await q('select (select count(*) from users where demo)::int + (select count(*) from courses where code = any($2))::int as n, $1::text[] as d');
+  const { rows: [n] } = await c.query('select count(*)::int as n from users where demo');
   if (!n.n) return false;
   const run = (sql) => c.query(sql);
   await run('create temp table gone_people on commit drop as select id from users where demo');
-  await q('create temp table gone_courses on commit drop as select id from courses where code = any($2) and $1::text[] is not null');
+  await q(`create temp table gone_courses on commit drop as select k.id from courses k where code = any($2) and $1::text[] is not null
+    and not exists (select 1 from users u where not u.demo and (u.id = k.instructor_id or u.id in (select instructor_id from batches where course_id = k.id)))`);
   const P = '(select id from gone_people)', C = '(select id from gone_courses)';
   await run(`delete from attempts where student_id in ${P} or assessment_id in (select id from assessments where course_id in ${C})`);
   await run(`delete from assessments where course_id in ${C}`);
@@ -256,7 +258,10 @@ export async function removeDemo(c) {
   await run(`update courses set instructor_id = null where instructor_id in ${P}`);
   await run(`delete from activity where user_id in ${P} or (user_id is null and action = 'system')`);
   await run(`delete from users where id in ${P}`);
-  // A sample department that somebody uses by now stays.
+  await run("update courses set description = '' where description = 'Planned for next semester. No teacher has been chosen yet.'");
+  // A sample department or section that somebody uses by now stays.
+  await c.query(`delete from sections s using departments d, jsonb_to_recordset($1::jsonb) as x(code text, name text) where d.id = s.department_id and x.code = d.code and x.name = s.name
+    and not exists (select 1 from users where section_id = s.id) and not exists (select 1 from batches where section_id = s.id)`, [JSON.stringify(COLLEGE.flatMap((d) => Object.keys(d.sections).map((name) => ({ code: d.code, name }))))]);
   await q(`delete from departments d where code = any($1) and $2::text[] is not null and not exists (select 1 from users where department_id = d.id) and not exists (select 1 from courses where department_id = d.id)`);
   return true;
 }

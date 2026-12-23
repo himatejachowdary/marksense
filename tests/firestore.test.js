@@ -123,15 +123,25 @@ test('taking the sample college out keeps real people and their courses', async 
   const own = await one("insert into courses (code, title, department_id, instructor_id) values ('PHY1','Optics',$1,(select id from users where email='instructor@marksense.test')) returning id", [dep.id]);
   await db.many('insert into enrollments (course_id, student_id) select id, $1 from courses returning course_id', [mia.id]);
   await one("insert into activity (user_id, action, detail) values ($1,'x','kept') returning id", [boss.id]);
+  // A real instructor was given one section of a sample course and has set work there.
+  const ria = await one("insert into users (name, email, role, department_id) select 'Ria','ria@example.com','instructor', id from departments where code='DS' returning id");
+  const net = await one("select id from courses where code='DS320'"), alpha = await one("select s.id from sections s join departments d on d.id=s.department_id where d.code='DS' and s.name='Alpha'");
+  const seat = await one("insert into batches (course_id, name, section_id, instructor_id) values ($1,'Alpha',$2,$3) returning id", [net.id, alpha.id, ria.id]);
+  await db.many("insert into enrollments (course_id, student_id, batch_id) select $1, id, $2 from users where demo and section_id=$3 on conflict do nothing returning course_id", [net.id, seat.id, alpha.id]);
+  await one("insert into assignments (course_id, title, body, max_marks, due_at, created_by) values ($1,'Kept work','Do it.',10,now() + interval '1 day',$2) returning id", [net.id, ria.id]);
   process.env.SEED_DEMO = 'remove';
   try {
     await db.close(); await db.init();
-    assert.deepEqual({ ...(await one("select (select count(*)::int from users where demo) as demo, (select array_agg(code) from courses) as courses, (select array_agg(code order by code) from departments) as departments, (select count(*)::int from attempts) as attempts, (select count(*)::int from questions) as questions, (select count(*)::int from enrollments) as seats, (select count(*)::int from activity where detail='kept') as log")) },
-      { demo: 0, courses: ['PHY1'], departments: ['IT', 'PHY'], attempts: 0, questions: 0, seats: 1, log: 1 });
+    assert.deepEqual({ ...(await one("select (select count(*)::int from users where demo) as demo, (select array_agg(code order by code) from courses) as courses, (select array_agg(code order by code) from departments) as departments, (select count(*)::int from attempts) as attempts, (select count(*)::int from questions) as questions, (select count(*)::int from enrollments) as seats, (select count(*)::int from activity where detail='kept') as log")) },
+      { demo: 0, courses: ['DS320', 'PHY1'], departments: ['DS', 'IT', 'PHY'], attempts: 0, questions: 0, seats: 2, log: 1 });
     assert.equal((await one('select instructor_id from courses where id=$1', [own.id])).instructor_id, null);
+    assert.deepEqual(await one("select b.instructor_id, k.description, (select count(*)::int from assignments where course_id=k.id) as work, (select string_agg(name, ',') from sections) as sections from batches b join courses k on k.id=b.course_id where k.id=$1", [net.id]),
+      { instructor_id: ria.id, description: '', work: 1, sections: 'Alpha' });
     assert.ok(docs.size < 60, `${docs.size} documents left`);
     assert.ok(![...docs.values()].some((d) => JSON.stringify(d.fields).includes('@marksense.test')), 'nothing left in Firestore');
+    const later = await one("insert into courses (code, title) values ('DS301','Added later, no teacher yet') returning id"); await store.save();
     const was = await everything(); await db.close(); await db.init();
+    assert.ok(await one('select 1 as x from courses where id=$1', [later.id]), 'a later start removes nothing');
     assert.deepEqual(await everything(), was);
   } finally { delete process.env.SEED_DEMO; }
 });
