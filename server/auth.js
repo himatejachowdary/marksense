@@ -34,7 +34,8 @@ export async function requireUser(req, _res, next) {
     if (Boolean(ticket) !== Boolean(claims.path) || (ticket && (req.method !== 'GET' || claims.path !== req.originalUrl.replace(/[?&]ticket=[^&]*$/, '')))) throw new Error('wrong ticket');
   } catch { fail(401, 'Please sign in.'); }
   const user = await userById(Number(claims.sub));
-  if (!user?.active || user.token_version !== claims.v) fail(401, 'Your session has ended. Please sign in again.');
+  if (user && !user.active) fail(401, 'Your account was switched off by an admin.', 'inactive');
+  if (!user || user.token_version !== claims.v) fail(401, 'Your session has ended. Please sign in again.');
   // A password chosen by an admin opens only one door: the page where the person picks their own.
   if (user.must_change_password && !['/auth/me', '/me/password'].includes(req.path)) fail(403, 'Choose your own password first.');
   req.user = user;

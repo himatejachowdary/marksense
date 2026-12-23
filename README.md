@@ -65,7 +65,8 @@ To use your own PostgreSQL, Firebase project or AI provider, copy `.env.example`
 | Scrolling | Lenis | Smooth wheel and link scrolling, off for people who prefer less motion |
 | Local database | PGlite | PostgreSQL compiled to WebAssembly, so the same SQL runs without an install |
 | Live updates | Firebase Realtime Database | Reaches every open page even with several servers. It carries notes, never data |
-| Sign-in | Firebase Authentication, called from our server | Invitations, password reset and confirmed addresses, without storing those passwords ourselves |
+| Sign-in | Our own server (bcrypt), with Firebase Authentication as the fallback when no email service is set, and for the server's own Realtime Database account | Closed registration, links that work once |
+| Email | Brevo's web API | Works on free hosts, which block the usual mail ports |
 | AI | Any OpenAI-style chat API (Groq, Gemini, ...) | Switched by settings, with no code change |
 
 ```
@@ -74,7 +75,8 @@ Browser (React)
    │                          └── Firebase Realtime Database ◄── written by the API only
    ▼
 Express API ── checks role and ownership on every request
-   ├── Firebase     checks passwords, sends invitation and reset emails (REST)
+   ├── Brevo        sends codes, password links and course emails (REST)
+   ├── Firebase     live notes; password sign-in when Brevo is not set (REST)
    ├── PostgreSQL   people, courses, files, questions, attempts, answers
    └── AI provider  question drafts and study plans; the key stays on the server
 ```
@@ -87,7 +89,7 @@ server/grading.js      marking a paper, and collecting papers whose time ran out
 server/analytics.js    topic scores, recommendations, course progress, study days, the register
 server/live.js         who hears about a change, and the clock that opens and closes tests
 server/signal.js       live updates through Firebase Realtime Database     database.rules.json   who may read and write there
-server/captcha.js      reCAPTCHA check at sign-in     server/mail.js   sign-in codes by email (Brevo)
+server/captcha.js      reCAPTCHA check at sign-in     server/mail.js   all emails (Brevo)
 server/integrity.js    signs that a paper deserves a second look
 server/ai.js           prompts, checking of model replies, the offline fallback
 server/auth.js         session cookie     server/firebase.js   Firebase REST calls
@@ -118,7 +120,7 @@ tests/                 business rules, access, AI, accounts and invitations, and
 
 Nobody can register. An admin adds instructors, students and other admins, one by one or as a list pasted from a spreadsheet, and assigns their courses in the same step. There are two ways in:
 
-- **Email link:** Firebase sends a link to choose a password. Opening it also proves that the address is theirs.
+- **Email link:** they get a link to choose a password, which works once, for seven days. Brevo sends it, and our server keeps a hash of the password. Without a Brevo key Firebase sends the link and keeps the password.
 - **First password:** the admin hands it over. The account can do nothing until the person replaces it.
 
 "Forgot password?" gives the same answer for known and unknown addresses, so it cannot be used to find out who has an account. A password change or reset signs out every other device. Changing somebody's email ends the old connection and sends a new invitation.
@@ -177,6 +179,22 @@ More, by role:
 | Instructors | Live view of a running test, extra minutes for one student, move the closing time, copy a test, balanced paper picked from the bank, question bank import and export, answers to doubts, list of reported questions |
 | Admins | Invitations, import of class lists, sign-in reset, 25 to 100% extra time for a student, activity log, erasing personal data |
 | Everyone | Two-step sign-in, recent sign-ins, change password, sign out other devices, calendar file for Google Calendar or Outlook, text size, dark mode, installable on a phone |
+
+### Emails
+Sent with Brevo, in one plain layout. Fictional people never get any.
+
+| When | Who |
+|---|---|
+| Sign-in code | every admin at every sign-in, and everyone who turned it on |
+| Invitation, password link, password changed, new device, address changed, account switched off or on | the person, always |
+| Added to a course or section; a new class to teach | the student; the instructor |
+| Test announced, results out, marks changed, new assignment, work marked, announcement | the students it is for, unless they turned course emails off |
+
+### Changing marks
+An instructor can change the marks of one paper, with a reason. The student's open page shows the new marks at once, next to the old ones and the reason. Averages follow. Topic percentages stay as the answers were graded.
+
+### Error pages
+Wrong address (404), a page for another role (403), a mistake in the page (500), no connection, an account that was switched off, and a password link that is too old each have a page that says what to do next.
 
 ### Live updates
 Each open page listens to one line in Firebase Realtime Database. A message says only that something changed; the page then asks the normal API, so every access rule still applies and no mark travels through it. It is sent only to people of that course and section. Without Firebase the server sends the same messages itself (`GET /api/live`, server-sent events), and where neither is possible pages look again every 20 seconds.
@@ -242,7 +260,7 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 - Questions are frozen once their test is published, so old results stay explainable.
 - People are deactivated and courses archived, never deleted, to keep results.
 - Colleges know who their students are, so there is no public registration and no Google button. Only an admin adds people and changes roles.
-- Demo accounts and first passwords are checked by our own server (bcrypt), because `.test` addresses cannot receive email.
+- Passwords are checked by our own server (bcrypt). Demo accounts have invented `.test` addresses and never receive email.
 
 ## Known limitations
 
@@ -254,9 +272,9 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 - The built-in local database takes one program at a time. A second start stops with a message instead of damaging the data.
 - Demo accounts are shared. The demo admin cannot reach real people, but it still sees all courses and reports. For real classes, start with `SEED_DEMO=false`.
 - The policies have not been reviewed by a lawyer, and people under 18 cannot be given real accounts, because parental permission cannot be verified.
-- Codes by email need a Brevo key, and Brevo's free plan has a daily limit.
+- Brevo's free plan limits how many emails go out each day. New timetable entries, polls and materials are shown in the app only.
 - The free server sleeps when nobody visits, so the first page after a pause can take about a minute.
-- Invitation emails come from Firebase's own address and can land in spam. The free plan also limits how many are sent, so use first passwords for a large class.
+- Emails can land in spam, because the free setup has no sending domain of its own.
 - Deactivating or erasing somebody ends their access here, but their sign-in record in Firebase has to be deleted in the Firebase console.
 - The sample test on the starting page is marked in the browser. The real tests never are.
 - The live view asks the server every five seconds and does not push.

@@ -17,6 +17,8 @@ export function LiveUpdates({ quiet }) {
     let line, again, sleep, missed = false;
     const tell = (m) => window.dispatchEvent(new CustomEvent('live', { detail: m }));
     const hear = (m) => {
+      // This session may be over. The server decides: if it still knows this device, the line only has a new address.
+      if (m.kind === 'ended') { api('/auth/me').then(open, (e) => { if (e.status === 401) window.dispatchEvent(new CustomEvent('session-ended', { detail: e.need })); }); return; }
       const { quiet: hush, toast: say, go: to } = now.current;
       tell(m);
       if (m.title && m.kind !== 'paper' && !hush) say({ text: <><b>{m.title}</b> {m.text}</>, label: m.url && 'Open', act: () => to(m.url) });

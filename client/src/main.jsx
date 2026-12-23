@@ -9,7 +9,8 @@ import './public.css';
 import './app.css';
 import { stranger, forget, api, post } from './api.js';
 import { Logo, UserCtx } from './session.jsx';
-import { Avatar, Empty, ToastHost, Waking } from './ui.jsx';
+import { Avatar, ToastHost, Waking } from './ui.jsx';
+import { OfflineBar, Oops, Safety, exists } from './pages/Oops.jsx';
 import { LiveUpdates } from './live.jsx';
 import Topbar from './topbar.jsx';
 import { SmoothScroll, toTop } from './scroll.jsx';
@@ -17,7 +18,7 @@ import Calendar from './pages/Calendar.jsx';
 import Account from './pages/Account.jsx';
 import Legal, { LegalLinks } from './pages/Legal.jsx';
 import Landing from './pages/Landing.jsx';
-import Login, { FirstPassword, ForgotPassword } from './pages/Login.jsx';
+import Login, { FirstPassword, ForgotPassword, SetPassword } from './pages/Login.jsx';
 import Verify from './pages/Certificate.jsx';
 import Live from './pages/Live.jsx';
 import { DoubtPage } from './pages/Doubts.jsx';
@@ -48,6 +49,11 @@ const NAV = {
 /** A department admin gets the own department instead of the list, and nothing that concerns the whole server. */
 const navFor = (u) => (u.role !== 'admin' || u.main ? NAV[u.role] : NAV.admin.map(([g, links]) => [g === 'College' ? 'Department' : g, links.filter(([to]) => to !== '/system').map(([to, l, I]) => (to === '/departments' ? [`/departments/${u.department.id}`, 'Sections', I] : [to, l, I]))]));
 const roleOf = (u) => (u.role === 'admin' ? (u.main ? 'Main admin' : `Head of ${u.department.code}`) : u.role === 'student' ? [u.department?.code, u.section].filter(Boolean).join(' ') || 'Student' : u.department?.name ?? 'Instructor');
+/** Every address without a page of its own: the sign-in page for visitors, 403 for another role, 404 for a wrong address. */
+function Elsewhere({ login }) {
+  const known = exists(useLocation().pathname);
+  return login ? (known ? login : <Oops full />) : <Oops kind={known ? 403 : 404} />;
+}
 function Shell({ user, onLogout, theme, setTheme, children }) {
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
@@ -61,13 +67,14 @@ function Shell({ user, onLogout, theme, setTheme, children }) {
     <aside className={`side no-print ${menu ? 'open' : ''}`} id="side" data-lenis-prevent><Link to="/" aria-label="Marksense home"><Logo /></Link>
       <nav aria-label="Main">{navFor(user).map(([group, links]) => <Fragment key={group}><b>{group}</b>{links.map(([to, l, Icon]) => <NavLink key={to} to={to} end={to === '/'}><Icon size={18} aria-hidden="true" />{l}</NavLink>)}</Fragment>)}</nav><Link className="side-me" to="/account"><Avatar name={user.name} /><span><b>{user.name}</b><small>{roleOf(user)}</small></span></Link></aside>
     <div className="frame"><header className="bar no-print"><button className="menu-btn" aria-label="Menu" aria-expanded={menu} aria-controls="side" onClick={() => setMenu(!menu)}><Menu size={21} /></button><Topbar user={user} theme={theme} setTheme={setTheme} onLogout={onLogout} /></header>
-      <main id="main">{children}<footer className="app-foot no-print"><LegalLinks /></footer></main></div></div></>;
+      <main id="main"><OfflineBar /><Safety at={pathname}>{children}</Safety><footer className="app-foot no-print"><LegalLinks /></footer></main></div></div></>;
 }
 
 document.documentElement.style.fontSize = localStorage.getItem('text-size') || '';
 function App() {
   const [user, setUser] = useState(undefined);
   const [error, setError] = useState(null);
+  const [off, setOff] = useState(false); // an admin switched this account off
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   // The public pages have one look; the choice of dark colours applies after signing in.
   useEffect(() => { document.documentElement.dataset.theme = user ? theme : 'light'; }, [user, theme]);
@@ -79,7 +86,7 @@ function App() {
     for (let i = 0; ; i++) {
       try { return setUser(await api('/auth/me')); }
       catch (e) {
-        if (e.status === 401) return setUser(null);
+        if (e.status === 401) { forget(); setOff(e.need === 'inactive'); return setUser(null); }
         if (i === 30) return setError(e);
         await new Promise((r) => setTimeout(r, 2000));
       }
@@ -87,13 +94,18 @@ function App() {
   };
   useEffect(() => {
     load();
-    const ended = () => setUser(null);
+    const ended = (e) => { forget(); setOff(e.detail === 'inactive'); setUser(null); };
+    // An admin changed this person's name, role or section: the menus follow.
+    const changed = (e) => { if (e.detail.kind === 'you') api('/auth/me').then(setUser, () => {}); };
+    window.addEventListener('live', changed);
     window.addEventListener('session-ended', ended);
-    return () => window.removeEventListener('session-ended', ended);
+    return () => { window.removeEventListener('session-ended', ended); window.removeEventListener('live', changed); };
   }, []);
-  if (error) return <main><div className="notice bad"><p>{error.message}</p><button className="btn" onClick={load}>Try again</button></div></main>;
+  useEffect(() => { if (!error) return; const t = setTimeout(load, 8000); return () => clearTimeout(t); }, [error]);
+  if (error) return <BrowserRouter><Oops kind="offline" full><button className="btn primary" onClick={load}>Try again now</button></Oops></BrowserRouter>;
   if (user === undefined) return <p className="loading page" role="status">Opening Marksense… <Waking /></p>;
-  if (!user) return <BrowserRouter><Routes><Route path="/" element={<Landing />} />{['privacy', 'terms', 'cookies'].map((p) => <Route key={p} path={`/${p}`} element={<Legal page={p} />} />)}<Route path="/verify" element={<Verify />} /><Route path="/verify/:code" element={<Verify />} /><Route path="/forgot-password" element={<ForgotPassword />} /><Route path="*" element={<Login onLogin={setUser} />} /></Routes></BrowserRouter>;
+  if (off) return <BrowserRouter><Oops kind="inactive" full><button className="btn primary" onClick={() => { window.history.replaceState(null, '', '/login'); setOff(false); }}>Sign in with another account</button></Oops></BrowserRouter>;
+  if (!user) return <BrowserRouter><Routes><Route path="/" element={<Landing />} />{['privacy', 'terms', 'cookies'].map((p) => <Route key={p} path={`/${p}`} element={<Legal page={p} />} />)}<Route path="/verify" element={<Verify />} /><Route path="/verify/:code" element={<Verify />} /><Route path="/forgot-password" element={<ForgotPassword />} /><Route path="/set-password" element={<SetPassword />} /><Route path="*" element={<Elsewhere login={<Login onLogin={setUser} />} />} /></Routes></BrowserRouter>;
   const logout = async () => { await post('/auth/logout').catch(() => {}); forget(); setUser(null); window.history.replaceState(null, '', '/'); };
   if (user.must_change_password) return <BrowserRouter><FirstPassword user={user} onLogout={logout} onDone={async () => setUser(await api('/auth/me'))} /></BrowserRouter>;
   const s = user.role === 'student', a = user.role === 'admin';
@@ -110,7 +122,8 @@ function App() {
     <Route path="/notifications" element={<Notifications />} /><Route path="/calendar" element={<Calendar />} /><Route path="/doubts/:id" element={<DoubtPage />} /><Route path="/verify" element={<Verify framed />} /><Route path="/verify/:code" element={<Verify framed />} /><Route path="/account" element={<Account />} />
     {['privacy', 'terms', 'cookies'].map((p) => <Route key={p} path={`/${p}`} element={<Legal page={p} framed />} />)}
     {['/login', '/forgot-password'].map((p) => <Route key={p} path={p} element={<Navigate to="/" replace />} />)}
-    <Route path="*" element={<Empty action={<Link className="btn" to="/">Go to the start page</Link>}>This page does not exist, or your role cannot open it.</Empty>} />
+    <Route path="/set-password" element={<SetPassword />} />
+    <Route path="*" element={<Elsewhere />} />
   </Routes></Shell></BrowserRouter></UserCtx.Provider>;
 }
-createRoot(document.getElementById('root')).render(<StrictMode><SmoothScroll /><ToastHost><App /></ToastHost></StrictMode>);
+createRoot(document.getElementById('root')).render(<StrictMode><SmoothScroll /><ToastHost><Safety full><App /></Safety></ToastHost></StrictMode>);

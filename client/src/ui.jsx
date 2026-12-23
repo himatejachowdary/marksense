@@ -36,7 +36,8 @@ export function useAction() {
 }
 
 export function Load({ state, children, what = 'this page' }) {
-  if (state.error) return <div className="notice bad"><p><strong>Could not load {what}.</strong> {state.error.message}</p>{state.error.status !== 404 && <button className="btn" onClick={state.reload}>Try again</button>}</div>;
+  if ([403, 404].includes(state.error?.status)) return <div className="notice bad"><p><strong>{state.error.status === 404 ? 'This does not exist, or not for you.' : 'You cannot open this.'}</strong> {what[0].toUpperCase() + what.slice(1)} could not be shown. It may have been deleted, or it belongs to another class.</p><Link className="btn" to="/">Go to the start page</Link></div>;
+  if (state.error) return <div className="notice bad"><p><strong>Could not load {what}.</strong> {state.error.message}</p><button className="btn" onClick={state.reload}>Try again</button></div>;
   if (!state.data) return <p className="loading" role="status">Loading…</p>;
   return children(state.data);
 }

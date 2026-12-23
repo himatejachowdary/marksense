@@ -172,7 +172,8 @@ r.post('/courses/:id/announcements', staff, async (req, res) => {
   const to = targets(c, batch_ids);
   const [a] = await many('insert into announcements (course_id, author_id, body, batch_id) select $1,$2,$3, unnest($4::int[]) returning id', [c.id, req.user.id, body, to]);
   await log(req.user.id, 'announcement', `${c.code}: ${body.slice(0, 80)}`);
-  publish('news', { course: c.id, batches: to, by: req.user.id, title: c.title, text: body.slice(0, 120), url: `/courses/${c.id}?tab=news` });
+  publish('news', { course: c.id, batches: to, by: req.user.id, title: c.title, text: body.slice(0, 120), url: `/courses/${c.id}?tab=news`,
+    mail: { subject: `${c.title}: a message from ${req.user.name}`, lines: [body], button: ['Open the course', `/courses/${c.id}?tab=news`] } });
   res.status(201).json(a);
 });
 r.delete('/announcements/:id', staff, async (req, res) => {

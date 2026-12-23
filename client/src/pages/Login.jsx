@@ -40,6 +40,7 @@ const STEPS = {
   consent: { title: 'Before you start', intro: 'Marksense stores your answers and scores, to show your progress to you and your instructors.' },
   code: { title: 'Enter your code', intro: 'Open your authenticator app and type the six digits for Marksense.' },
 };
+const Rules = ({ rules }) => <ul className="pass-rules">{rules.map(([t, ok]) => <li key={t} className={ok ? 'ok' : ''}><span className="tick" aria-hidden="true">{ok && <Check size={13} strokeWidth={3} />}</span>{t}<span className="sr">{ok ? ': done' : ': not yet'}</span></li>)}</ul>;
 const EmailInput = (props) => <span className="icon-in"><User size={18} aria-hidden="true" /><input type="email" required aria-label="Email" placeholder="Email" autoComplete="username" {...props} /></span>;
 export default function Login({ onLogin }) {
   const [step, setStep] = useState('in');
@@ -57,7 +58,7 @@ export default function Login({ onLogin }) {
     catch (x) { if (x.need === 'code' && x.status === 428) setSent(/sent/.test(x.message) ? x.message : null); if (x.need && x.need !== step) go(x.need); if (x.status !== 428) setError(x.message); }
     setBusy(false);
   };
-  return <AuthPage {...STEPS[step]} {...(step === 'code' && sent && { intro: sent })}><form onSubmit={submit}>
+  return <AuthPage {...STEPS[step]} {...(step === 'code' && sent && { intro: sent })} {...(step === 'in' && state?.done && { intro: state.done })}><form onSubmit={submit}>
     {step === 'in' && <><div className="field"><EmailInput autoFocus value={f.email} onChange={set('email')} /></div>
       <div className="field"><span className="icon-in"><LockKeyhole size={18} aria-hidden="true" /><PasswordInput aria-label="Password" placeholder="Password" autoComplete="current-password" value={f.password} onChange={set('password')} /></span></div>
       <div className="auth-opts"><label className="check" title="For 30 days, on this device"><input type="checkbox" checked={f.remember} onChange={(e) => setF({ ...f, remember: e.target.checked })} />Remember me</label>{config.email && <Link to="/forgot-password" state={{ email: f.email }}>Forgot password?</Link>}</div></>}
@@ -85,10 +86,33 @@ export function ForgotPassword() {
   };
   const back = () => navigate('/login', { state: { email } });
   if (sent) return <AuthPage title="Check your email" intro={<>If <b>{email}</b> has an account, a link to choose a new password will arrive in a few minutes.</>}>
-    <button className="btn primary auth-go" onClick={back}>Back to sign in</button><p className="auth-note">Nothing there? Look in spam, or <button type="button" className="link-btn" onClick={() => setSent(false)}>send it again</button>. If your admin gave you a password by hand, ask them to reset it.</p></AuthPage>;
+    <button className="btn primary auth-go" onClick={back}>Back to sign in</button><p className="auth-note">Nothing there? Look in spam, or <button type="button" className="link-btn" onClick={() => setSent(false)}>send it again</button>. Still nothing? Ask your college admin to reset it.</p></AuthPage>;
   return <AuthPage title="Reset your password" intro="Enter your email address, and we will send you a link to choose a new one."><form onSubmit={submit}>
     <div className="field"><EmailInput autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></div><Problem>{error}</Problem><Submit busy={busy}>Send the link</Submit></form>
     <p className="auth-note"><button type="button" className="link-btn" onClick={back}>Back to sign in</button></p></AuthPage>;
+}
+
+/** Opened from the email. The secret stands behind the # of the address, where servers and logs do not see it. */
+export function SetPassword() {
+  const navigate = useNavigate();
+  const [token] = useState(() => window.location.hash.slice(1));
+  const [p, setP] = useState({ next: '', again: '' });
+  const [step, setStep] = useState(token ? 'choose' : 'dead'); // choose, consent, dead
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const rules = [['8 characters or more', p.next.length >= 8], ['Typed the same twice', p.next !== '' && p.next === p.again]];
+  const submit = async (e) => {
+    e.preventDefault(); setError('');
+    const missing = rules.find(([, ok]) => !ok); if (missing) return setError(`Still missing: ${missing[0].toLowerCase()}.`);
+    setBusy(true);
+    try { const { email } = await post('/auth/set-password', { token, password: p.next, consent: step === 'consent' }); return navigate('/login', { replace: true, state: { email, done: 'Your new password is saved. Sign in with it.' } }); }
+    catch (x) { if (x.need === 'link') setStep('dead'); else if (x.need === 'consent') setStep('consent'); else setError(x.message); }
+    setBusy(false);
+  };
+  if (step === 'dead') return <AuthPage title="This link no longer works" intro="It was already used, or it is too old. Links to a new password work once, for one hour."><Link className="btn primary auth-go" to="/forgot-password">Send me a new link</Link></AuthPage>;
+  return <AuthPage title="Choose your password" intro="You will sign in with it from now on."><form onSubmit={submit}>
+    <Field label="New password"><PasswordInput autoFocus maxLength={72} autoComplete="new-password" value={p.next} onChange={(e) => setP({ ...p, next: e.target.value })} /></Field><Field label="New password again"><PasswordInput maxLength={72} autoComplete="new-password" value={p.again} onChange={(e) => setP({ ...p, again: e.target.value })} /></Field>
+    <Rules rules={rules} />{step === 'consent' && <Consent />}<Problem>{error}</Problem><Submit busy={busy}>{step === 'consent' ? 'Agree and save' : 'Save password'}</Submit></form></AuthPage>;
 }
 
 /** Shown instead of the app while a password set by an admin is still in use. */
@@ -109,6 +133,6 @@ export function FirstPassword({ user, onDone, onLogout }) {
   return <AuthPage title="Choose your own password" intro="Your admin gave you a first password. Replace it now, so only you know it." corner={<button type="button" className="link-btn" onClick={onLogout}>Sign out</button>}>
     <form onSubmit={submit}><Field label="Password from your admin"><PasswordInput autoComplete="current-password" value={p.current} onChange={set('current')} /></Field>
       <Field label="New password"><PasswordInput maxLength={72} autoComplete="new-password" value={p.next} onChange={set('next')} /></Field><Field label="New password again"><PasswordInput maxLength={72} autoComplete="new-password" value={p.again} onChange={set('again')} /></Field>
-      <ul className="pass-rules">{rules.map(([t, ok]) => <li key={t} className={ok ? 'ok' : ''}><span className="tick" aria-hidden="true">{ok && <Check size={13} strokeWidth={3} />}</span>{t}<span className="sr">{ok ? ': done' : ': not yet'}</span></li>)}</ul>
+      <Rules rules={rules} />
       <Consent /><Problem>{error}</Problem><Submit busy={busy}>Save and continue</Submit></form></AuthPage>;
 }

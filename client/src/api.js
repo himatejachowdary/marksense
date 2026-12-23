@@ -20,7 +20,7 @@ export async function api(path, { method = 'GET', body, headers } = {}) {
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    if (res.status === 401 && path !== '/auth/me' && path !== '/auth/login') window.dispatchEvent(new Event('session-ended'));
+    if (res.status === 401 && path !== '/auth/me' && path !== '/auth/login') window.dispatchEvent(new CustomEvent('session-ended', { detail: data?.need }));
     throw Object.assign(new Error(data?.error || 'The server did not answer properly. Please try again.'), { status: res.status, need: data?.need });
   }
   return data;

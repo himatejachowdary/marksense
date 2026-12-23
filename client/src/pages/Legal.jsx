@@ -23,10 +23,10 @@ const PAGES = {
       <tr><td>A log of important actions</td><td>Security, and fair limits on AI use</td></tr></tbody></table>
     <p>We do not collect your location, contacts or payment details. There is no advertising and no analytics tracking.</p>
     <h2>Who else handles it</h2>
-    <ul><li><b>Google Firebase</b> keeps your password and sends the emails for invitations and resets. Our server passes your password on to check it and never stores it. If an admin gave you a first password instead, we store only a scrambled form of it.</li>
+    <ul><li><b>Your password</b> is stored by our own server, only in a scrambled form that nobody can read back. On an installation without Brevo, <b>Google Firebase</b> keeps it instead and sends the password emails.</li>
       <li><b>Google Firebase Realtime Database</b> passes on the short notes that make pages update by themselves, such as “a result is out” and the name of the test. No marks, names or email addresses go through it.</li>
       <li><b>Google reCAPTCHA</b>, where it is switched on, looks at how the sign-in page is used, to tell people from scripts. It runs on the sign-in pages only.</li>
-      <li><b>Brevo</b> delivers sign-in codes, if you choose to get them by email. It receives that address and the code.</li>
+      <li><b>Brevo</b> delivers our emails: codes, password links and news from your courses. It receives your email address and the text of the email, never your marks.</li>
       <li><b>The hosting and database providers</b> run the application and store its data. They may be outside India.</li>
       <li><b>The AI provider</b> receives course material and the questions you ask about it. For a study plan it also receives the topic, your score in it and the questions you missed. It never receives your name, email or roll number.</li></ul>
     <h2>Who can see it</h2><p>You, the instructors of your courses and the admins. Other students cannot see your results. If you create a certificate, anyone with its code can see your name, the test, your score and the date.</p>

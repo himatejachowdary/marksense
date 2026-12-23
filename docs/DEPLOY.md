@@ -13,17 +13,20 @@ Already done in the project: email sign-in, the Realtime Database in Singapore, 
 firebase deploy --only database
 ```
 
-Under **Authentication → Templates → Password reset** you can change the text. The same email is used for invitations, so a neutral subject such as "Choose your Marksense password" fits both.
+Firebase sends password emails only while no Brevo key is set.
 
 ## 2. API and database on Render
 1. Push this folder to GitHub. `.env` is ignored by Git; check that it is not in the list of files.
 2. At https://render.com choose **New → Blueprint** and pick the repository. `render.yaml` describes the server and the database.
-3. Render asks for four values. Copy them from your local `.env`:
+3. Render asks for these values:
 
 | Name | Value |
 |---|---|
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | your own admin. Sign in at once after the first start and replace the password: until then anybody who guesses it is the main admin |
+| `ADMIN_PASSWORD` | the first password of `admin@marksense.com`, from your local `.env`. Sign in at once after the first start and replace the password: until then anybody who guesses it is the main admin |
 | `FIREBASE_API_KEY`, `FIREBASE_SERVER_PASSWORD` | the lines in `.env` |
+| `BREVO_API_KEY`, `MAIL_FROM` | from https://app.brevo.com: a confirmed address under **Senders**, and a key under **SMTP & API**. Under **Security → Authorised IPs**, Render's changing addresses must not be blocked |
+
+With Brevo set, every sign-in of an admin asks for a code. For `admin@marksense.com` it goes to the mailbox in `MAIL_FROM`. If emails ever fail and you are locked out, remove `BREVO_API_KEY` on Render: the code is then not asked for.
 
 Tables and demo data are created at the first start.
 
@@ -44,7 +47,6 @@ Add them on Render under **Environment**. The app works without them.
 | For | Names | Where from |
 |---|---|---|
 | Real AI questions | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | https://console.groq.com (`https://api.groq.com/openai/v1`) or https://aistudio.google.com (`https://generativelanguage.googleapis.com/v1beta/openai`) |
-| Sign-in codes by email | `BREVO_API_KEY`, `MAIL_FROM` | https://app.brevo.com: confirm a sender under **Senders**, then make a key under **SMTP & API**. In **Security → Authorised IPs**, Render's changing addresses must not be blocked |
 | Check against scripts | `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET` | https://www.google.com/recaptcha/admin: type **v3**, domains `marksense.web.app`, `marksense-api.onrender.com` and `localhost` |
 | Contact on the privacy page | `CONTACT_EMAIL` | an address you are happy to show publicly |
 
@@ -54,6 +56,7 @@ Add them on Render under **Environment**. The app works without them.
 - Live updates: open a test as a student in one window. In the other, press **+5 min** in the instructor's live view. The clock changes within a second or two.
 - Generate questions as instructor. The drafts name your model, not "offline drafter".
 - As **your own** admin, add an instructor with an address of your own (the public demo admin cannot send emails) and "Email a link". The email arrives (look in spam), and you can sign in with the password you choose.
-- Sign in with your `ADMIN_EMAIL`, choose a new password, and switch on two-step sign-in under *Account and privacy*.
+- Sign in with your `ADMIN_EMAIL`, enter the code from your mailbox, and choose a new password.
+- As instructor, open a released paper in the reports and press **Change marks**. The student's open page shows it without a refresh.
 - The demo data is fresh. Streaks and open tests are dated from the day it was created. To renew it, put the database's external address in your local `.env` as `DATABASE_URL` and run `npm run db:reset -- --yes`. **This deletes everything in that database.**
 - The repository is public and the README has your name, roll number and links.

@@ -28,14 +28,18 @@ services:
         fromDatabase:
           name: marksense-db
           property: connectionString
-      # You type these in on Render. They are never stored in this file.
+      # You paste these on Render. They are never stored in this file.
       - key: ADMIN_EMAIL
-        sync: false
+        value: admin@marksense.com
       - key: ADMIN_PASSWORD
         sync: false
       - key: FIREBASE_API_KEY
         sync: false
       - key: FIREBASE_SERVER_PASSWORD
         sync: false
-      # Add later under Environment, when you have them: AI_BASE_URL, AI_API_KEY, AI_MODEL, BREVO_API_KEY, MAIL_FROM,
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # Add later under Environment, when you have them: AI_BASE_URL, AI_API_KEY, AI_MODEL,
       # RECAPTCHA_SITE_KEY, RECAPTCHA_SECRET, CONTACT_EMAIL. The app works without each of them.

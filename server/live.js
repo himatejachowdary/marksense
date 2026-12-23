@@ -1,6 +1,7 @@
 import { many, one } from './db.js';
 import { sweepExpired } from './grading.js';
 import { signal, signalReady } from './signal.js';
+import { mailReady, sendAll, tellSeats } from './mail.js';
 
 // Live updates over one long HTTP response per open page (server-sent events).
 // A message only says "something changed, look again" plus a title. The page then asks the normal API,
@@ -29,9 +30,14 @@ export function openStream(req, res) {
  * kind: result, test, news, material, class, work, poll, clock, paper, progress or refresh. Anything with a title shows a message on the page.
  * batches: only for these sections of the course.
  * to:   'all' (students and staff of the course), 'staff', or { user: id }. Without a course it reaches everyone signed in.
+ * mail: also email the students it is for: { subject, lines, button }.
  * by:   the person who did it. Their pages refresh too, but without the message.
  */
-export async function publish(kind, { course, batches, to = 'all', by, title, text, url } = {}) {
+export async function publish(kind, { course, batches, to = 'all', by, title, text, url, mail } = {}) {
+  if (mail && mailReady()) many(
+    `select u.id, u.email, u.code_email, u.demo, u.shared from users u where u.role='student' and u.active and not u.mail_off and not u.demo and not u.shared and ($1::int is null or u.id=$1)
+     and case when $3::int[] is null then $2::int is null or sees_course(u.id, $2) else exists (select 1 from unnest($3::int[]) b where sees_batch(u.id, $2, b)) end`,
+    [to.user ?? null, course ?? null, batches?.[0] ? batches : null]).then((list) => sendAll(list, { optional: true, ...mail })).catch((e) => console.error('email:', e.message));
   const far = signalReady();
   if (!pages.size && !far) return;
   try {
@@ -55,11 +61,20 @@ export function progress(assessmentId, course) {
   last.set(assessmentId, setTimeout(() => { last.delete(assessmentId); publish('progress', { course, to: 'staff' }); }, 2000).unref());
 }
 
+/** Tells every open page of one person that this session is over: account switched off, password changed elsewhere.
+ * `u` is the row from before the change, because the address of the live line changes with it. */
+export function sendAway(u) {
+  setTimeout(async () => {
+    for (const p of pages) if (p.user === u.id) p.res.write(`data: ${JSON.stringify({ kind: 'ended' })}\n\n`);
+    if (signalReady()) await signal([[u, { kind: 'ended' }]]).catch((e) => console.error('live update failed:', e.message));
+  }, 1000).unref(); // the page that asked for it first stores its new session
+}
+
 /** After any change made by staff, the pages of that course look again. Student changes that others can see do the same. */
 export function afterChange(req, res, next) {
   if (req.method !== 'GET') res.on('finish', () => {
     if (res.statusCode >= 400 || !req.user || /\/(ask|note|progress|practice)/.test(req.path)) return;
-    if (req.path.startsWith('/admin')) publish('refresh');
+    if (req.path.startsWith('/admin')) { publish('refresh'); tellSeats().catch((e) => console.error('email:', e.message)); }
     else if (req.user.seenCourse && (req.user.role !== 'student' || /^\/doubt|\/doubts/.test(req.path))) publish('refresh', { course: req.user.seenCourse });
   });
   next();

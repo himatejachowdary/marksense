@@ -275,6 +275,10 @@ group by t.student_id, s.course_id, s.id, s.released, t.submitted_at, q.topic_id
 
 /** Changes made after the first release. Safe to run at every start, on new and on existing databases. */
 export const UPGRADE = `
+alter table users add column if not exists mail_off boolean not null default false; -- no course emails; security emails always go out
+alter table users add column if not exists reset_hash text; -- the link in a password email, hashed; it works once
+alter table users add column if not exists reset_until timestamptz;
+alter table users add column if not exists reset_sent timestamptz;
 alter table users add column if not exists mail_on boolean not null default false; -- sign-in codes by email, sent to code_email
 alter table users add column if not exists code_email text;
 alter table users add column if not exists mail_to text;   -- where the last code went
@@ -521,4 +525,14 @@ create or replace function teachers_of(uid int, cid int) returns text language s
   select coalesce((select u.name from enrollments e join batches b on b.id = e.batch_id join users u on u.id = b.instructor_id where e.course_id = cid and e.student_id = uid),
     (select string_agg(distinct u.name, ', ') from batches b join users u on u.id = b.instructor_id where b.course_id = cid and sees_batch(uid, cid, b.id) and not exists (select 1 from enrollments e where e.course_id = cid and e.student_id = uid)),
     (select u.name from courses c join users u on u.id = c.instructor_id where c.id = cid)) $f$;
+alter table enrollments add column if not exists told boolean not null default true; -- was the student emailed about this course?
+alter table enrollments alter column told set default false;
+alter table attempts add column if not exists score_was double precision; -- the marks before an instructor changed them
+alter table attempts add column if not exists marks_note text;
+do $f$ begin
+  if not exists (select 1 from information_schema.columns where table_name='batches' and column_name='told_to' and table_schema=current_schema()) then
+    alter table batches add column told_to int; alter table courses add column told_to int;
+    update batches set told_to=instructor_id; update courses set told_to=instructor_id;
+  end if;
+end $f$;
 `;

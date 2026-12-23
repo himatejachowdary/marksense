@@ -65,7 +65,7 @@ r.get('/teach/attempts/:id', staff, async (req, res) => {
   await courseFor(req.user, t.course_id);
   if (!(await one('select 1 where sees_seat($1,$2,$3)', [req.user.id, t.course_id, t.student_id]))) fail(404, 'Attempt not found');
   if (!t.submitted_at) fail(409, 'This student is still writing the assessment.');
-  res.json({ id: t.id, title: t.title, code: t.code, name: t.name, roll_no: t.roll_no, submitted_at: t.submitted_at, auto_submitted: t.auto_submitted, focus_losses: t.focus_losses, attempt_no: t.attempt_no, counts: t.counts, voided: t.voided, review: t.review, review_note: t.review_note, assessment_id: t.assessment_id, signs: (await checkPapers([t.assessment_id])).get(t.id)?.signs ?? [], released: true, ...(await resultDetail(t)) });
+  res.json({ id: t.id, title: t.title, code: t.code, name: t.name, roll_no: t.roll_no, submitted_at: t.submitted_at, auto_submitted: t.auto_submitted, focus_losses: t.focus_losses, attempt_no: t.attempt_no, counts: t.counts, voided: t.voided, review: t.review, review_note: t.review_note, score_was: t.score_was, marks_note: t.marks_note, assessment_id: t.assessment_id, signs: (await checkPapers([t.assessment_id])).get(t.id)?.signs ?? [], released: true, ...(await resultDetail(t)) });
 });
 
 const Filters = z.object({

@@ -116,7 +116,8 @@ r.post('/courses/:id/assignments', staff, async (req, res) => {
   // One assignment per section, so that each section keeps its own work and marks.
   const made = await many('insert into assignments (course_id, batch_id, topic_id, title, body, max_marks, due_at, allow_late, created_by) select $1, unnest($2::int[]), $3,$4,$5,$6,$7::timestamptz,$8,$9 returning id, batch_id', [c.id, to, b.topic_id, b.title, b.body, b.max_marks, b.due_at, b.allow_late, req.user.id]);
   await log(req.user.id, 'work.create', `${c.code}: ${b.title}`);
-  for (const a of made) publish('work', { course: c.id, batches: [a.batch_id], by: req.user.id, title: b.title, text: 'is a new assignment', url: `/assignments/${a.id}` });
+  for (const a of made) publish('work', { course: c.id, batches: [a.batch_id], by: req.user.id, title: b.title, text: 'is a new assignment', url: `/assignments/${a.id}`,
+    mail: { subject: `New assignment: ${b.title}`, lines: [`${c.title} (${c.code})`, `Due ${b.due_at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}, ${b.max_marks} marks`], button: ['Open the assignment', `/assignments/${a.id}`] } });
   res.status(201).json({ id: made[0].id, made: made.length });
 });
 r.get('/assignments/:id', async (req, res) => {
@@ -175,7 +176,8 @@ r.post('/submissions/:id/mark', staff, async (req, res) => {
   const b = check(z.object({ marks: z.number().min(0).max(s.max_marks, `can be at most ${s.max_marks}`), feedback: z.string().trim().max(4000).default('') }), req.body);
   await one('update submissions set marks=$2, feedback=$3, marked_by=$4, marked_at=now() where id=$1 returning id', [s.id, b.marks, b.feedback, req.user.id]);
   await log(req.user.id, 'work.mark', s.title);
-  publish('work', { to: { user: s.student_id }, by: req.user.id, title: s.title, text: 'was marked', url: `/assignments/${s.assignment_id}` });
+  publish('work', { to: { user: s.student_id }, by: req.user.id, title: s.title, text: 'was marked', url: `/assignments/${s.assignment_id}`,
+    mail: { subject: `Your work was marked: ${s.title}`, lines: ['The marks and the feedback of your instructor are on the assignment page.'], button: ['See my marks', `/assignments/${s.assignment_id}`] } });
   res.json({ ok: true });
 });
 

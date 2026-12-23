@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { many, one, log, tx } from '../db.js';
 import { WEB, allow, endSession, startSession, userById } from '../auth.js';
 import { human, siteKey } from '../captcha.js';
-import { mailReady, sendMail } from '../mail.js';
+import { classesOf, mailReady, mailbox, newDevice, sendAll, sendMail, tellPerson } from '../mail.js';
+import { publish, sendAway } from '../live.js';
 import { check, fail, id, text } from '../http.js';
 import { changePassword, checkPassword, firebaseReady, sendPasswordEmail, userFor } from '../firebase.js';
 import { parseTable, toCsv } from '../csv.js';
@@ -15,7 +16,7 @@ import { departmentOf } from '../scope.js';
 import { syncStudents } from './college.js';
 import { flagged } from '../integrity.js';
 import { hashCode, matchCode, newSecret, recoveryCodes, seal, unseal } from '../twostep.js';
-import { note, notGuessing } from '../signins.js';
+import { device, note, notGuessing } from '../signins.js';
 
 const open = Router();
 const closed = Router();
@@ -45,11 +46,12 @@ async function mailCode(u, to) {
   const code = String(crypto.randomInt(1_000_000)).padStart(6, '0');
   // A second click within 45 seconds sends nothing new: the first email is still on its way.
   if (!(await one("update users set mail_code=$2, mail_to=$3, mail_tries=0, mail_at=now() where id=$1 and (mail_at is null or mail_at < now() - interval '45 seconds' or mail_to is distinct from $3 or mail_code is null) returning id", [u.id, hashCode(`${u.id}X${code}`), to]))) return;
-  try { await sendMail({ to, subject: `${code} is your Marksense code`, text: `Your code is ${code}. It works for ten minutes.\n\nIf you did not ask for it, somebody may know your password. Change it, and do not pass this code on.` }); }
+  try { await sendMail({ to, subject: `${code} is your Marksense code`, big: code, lines: ['It works for ten minutes, and only once.', 'If you did not ask for it, somebody may know your password. Change it, and do not pass this code on.'] }); }
   catch (e) { console.error('code email:', e.message); await one('update users set mail_code=null where id=$1 returning id', [u.id]); fail(503, 'The email could not be sent. Try again in a minute, or use a recovery code.', 'code'); }
 }
 async function mailStep(u, code, { recovery = true } = {}) {
-  if (!code) { await mailCode(u, u.code_email); fail(428, `We sent a six-digit code to ${hidden(u.code_email)}.`, 'code'); }
+  const to = u.code_email ?? mailbox(u);
+  if (!code) { await mailCode(u, to); fail(428, `We sent a six-digit code to ${hidden(to)}.`, 'code'); }
   const hash = hashCode(`${u.id}X${code}`);
   // Counting and comparing happen in one statement, so many guesses at once do not get more than five tries.
   const ok = await one("update users set mail_tries=mail_tries+1, mail_code=case when mail_code=$2 then null else mail_code end from (select id, mail_code as was from users where id=$1 for update) o where users.id=o.id and mail_tries < 5 and mail_at > now() - interval '10 minutes' returning o.was=$2 as ok", [u.id, hash]);
@@ -58,8 +60,9 @@ async function mailStep(u, code, { recovery = true } = {}) {
   fail(401, 'This code is not right, or it is too old. Ask for a new one.');
 }
 /** The second step. A code from the app works once; so does each recovery code. */
+const adminRule = (u) => u.role === 'admin' && !u.totp_on && mailReady() && Boolean(mailbox(u)); // admins always confirm by email, unless they use an app
 async function secondStep(u, code) {
-  if (!u.totp_on && u.mail_on) return mailStep(u, code);
+  if (!u.totp_on && ((u.mail_on && mailReady()) || adminRule(u))) return mailStep(u, code);
   if (!u.totp_on) return;
   if (!code) fail(428, 'Enter the code from your authenticator app.', 'code');
   const step = matchCode(unseal(u.totp_secret), code.replace(/\s/g, ''), Number(u.totp_step));
@@ -85,18 +88,48 @@ open.post('/auth/login', loginLimit, async (req, res) => {
   let who;
   try { who = await whoIs(b, u); if (who.active) await secondStep(who, b.code); }
   catch (e) { if (e.status === 401) await note(req, b.email, u?.id, false); throw e; }
-  if (who.active) await note(req, b.email, who.id, true);
+  if (who.active) { await newDevice(who, device(req.get('user-agent'))).catch((e) => console.error('email:', e.message)); await note(req, b.email, who.id, true); }
   await signIn(res, who, b.remember);
 });
-open.get('/auth/config', (_req, res) => res.json({ captcha: siteKey(), email: firebaseReady(), contact: process.env.CONTACT_EMAIL || null }));
+open.get('/auth/config', (_req, res) => res.json({ captcha: siteKey(), email: firebaseReady() || mailReady(), contact: process.env.CONTACT_EMAIL || null }));
 
 const forgotLimit = rateLimit({ windowMs: 15 * 60_000, limit: 8, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests. Wait fifteen minutes and try again.' } });
+const hashLink = (t) => crypto.createHash('sha256').update(t).digest('hex');
+/** Emails a link that lets this person choose a password. It works once, for an hour or, as an invitation, for a week. */
+async function sendLink(u, invitation) {
+  const to = mailbox(u); if (!to) fail(400, 'This person has no mailbox. Set a first password instead.');
+  const token = crypto.randomBytes(32).toString('base64url');
+  const set = await one(`update users set reset_hash=$2, reset_until=now() + $3::interval, reset_sent=case when $4 then null else now() end where id=$1 and ($4::boolean or reset_sent is null or reset_sent < now() - interval '1 minute') returning id`, [u.id, hashLink(token), invitation ? '7 days' : '1 hour', invitation]);
+  if (!set) return;
+  const classes = invitation ? await classesOf(u.id) : [];
+  // The secret is behind the #, so it never reaches a server log.
+  const button = [invitation ? 'Choose my password' : 'Choose a new password', `/set-password#${token}`];
+  try {
+    await sendMail(invitation ? { to, subject: 'Your Marksense account is ready', lines: [`Hello ${u.name}, your college added you to Marksense as ${{ admin: 'an admin', instructor: 'an instructor', student: 'a student' }[u.role]}.`, ...(classes.length ? [`Your classes:\n${classes.join('\n')}`] : []), `Choose a password, then sign in with ${u.email}. The link works for seven days.`], button }
+      : { to, subject: 'Choose a new password', lines: [`Somebody asked for a new password for ${u.email}. The link works once, for one hour.`, 'If it was not you, ignore this email. Your password stays as it is.'], button });
+  } catch (e) { console.error('email:', e.message); await one('update users set reset_hash=null, reset_sent=null where id=$1 returning id', [u.id]); fail(502, 'The email could not be sent. Try again in a minute.'); }
+}
+open.post('/auth/set-password', loginLimit, async (req, res) => {
+  const b = check(z.object({ token: z.string().min(20).max(100), password: Password, consent: z.boolean().default(false) }), req.body), key = hashLink(b.token);
+  const u = await one('select * from users where reset_hash=$1 and reset_until > now() and active', [key]);
+  if (!u) fail(410, 'This link was already used, or it is too old.', 'link');
+  if (!u.consent_at && !b.consent) fail(428, 'Please read and accept the privacy notice.', 'consent');
+  const done = await one('update users set password_hash=$3, firebase_uid=null, must_change_password=false, consent_at=coalesce(consent_at, now()), reset_hash=null, reset_until=null, token_version=token_version+1 where id=$1 and reset_hash=$2 returning id', [u.id, key, await bcrypt.hash(b.password, 10)]);
+  if (!done) fail(410, 'This link was already used, or it is too old.', 'link');
+  await one("with gone as (delete from sign_ins where user_id=$1 and not ok) select 1", [u.id]); // earlier wrong tries no longer block the address
+  await log(u.id, 'password.change');
+  sendAway(u); if (u.password_hash || u.firebase_uid) changedMail(u);
+  res.json({ email: u.email });
+});
+const changedMail = (u) => tellPerson(u, { subject: 'Your password was changed', lines: [`The password for ${u.email} was changed just now, and other devices are signed out.`, 'If it was not you, choose a new one at once and tell your admin.'], button: ['Choose a new password', '/forgot-password'] });
 /** The answer is the same whether or not the address is known, so nobody can use this to look people up. */
 open.post('/auth/forgot', forgotLimit, async (req, res) => {
   const { email, captcha } = check(z.object({ email: Email, captcha: z.string().max(5000).optional() }), req.body);
   await human(captcha, 'forgot');
   const u = await one('select * from users where email=$1 and active', [email]);
-  if (u && !u.password_hash && firebaseReady()) await sendPasswordEmail(email, home(req)).catch((e) => console.error('reset email:', e.code ?? e.message));
+  // Not awaited: a slower answer would give away that the address exists.
+  if (u && !u.shared && mailReady() && mailbox(u)) sendLink(u).catch((e) => console.error('reset email:', e.message));
+  else if (u && !u.password_hash && firebaseReady()) await sendPasswordEmail(email, home(req)).catch((e) => console.error('reset email:', e.code ?? e.message));
   res.json({ ok: true });
 });
 open.post('/auth/logout', (_req, res) => { endSession(res); res.json({ ok: true }); });
@@ -105,6 +138,7 @@ closed.get('/auth/me', (req, res) => res.json(pub(req.user)));
 const notShared = (u) => { if (u.shared) fail(409, 'This is a shared demo account, so its sign-in cannot be changed.'); };
 /** Ends every session of this person, then starts a fresh one here. */
 async function onlyThisDevice(res, uid) {
+  sendAway(await one('select id, token_version from users where id=$1', [uid]));
   startSession(res, await one('update users set token_version=token_version+1 where id=$1 returning *', [uid]));
 }
 closed.post('/me/password', loginLimit, async (req, res) => {
@@ -122,15 +156,16 @@ closed.post('/me/password', loginLimit, async (req, res) => {
   }
   await one('update users set consent_at=coalesce(consent_at, now()) where id=$1 returning id', [u.id]);
   await onlyThisDevice(res, u.id);
+  changedMail(u);
   await log(u.id, 'password.change');
   res.json({ ok: true });
 });
 // ---- two-step sign-in and recent sign-ins ----
 closed.get('/me/security', async (req, res) => {
-  const u = await one('select totp_on, mail_on, code_email, cardinality(recovery_codes) as codes_left from users where id=$1', [req.user.id]);
+  const u = await one('select id, email, role, demo, shared, totp_on, mail_on, code_email, mail_off, cardinality(recovery_codes) as codes_left from users where id=$1', [req.user.id]);
   // On a shared demo account the list would show other visitors.
   const list = req.user.shared ? [] : await many('select ok, device, at from sign_ins where user_id=$1 order by id desc limit 12', [req.user.id]);
-  res.json({ ...u, can_mail: mailReady(), sign_ins: list });
+  res.json({ totp_on: u.totp_on, mail_on: u.mail_on, codes_left: u.codes_left, mail_off: u.mail_off, by_rule: !u.mail_on && adminRule(u), mailbox: mailReady() ? mailbox(u) : null, can_mail: mailReady(), sign_ins: list });
 });
 closed.post('/me/two-step/start', async (req, res) => {
   notShared(req.user);
@@ -172,6 +207,7 @@ closed.post('/me/two-step/email/confirm', loginLimit, async (req, res) => {
   await log(u.id, 'twostep.on');
   res.json({ codes });
 });
+closed.post('/me/mail', async (req, res) => { const { on } = check(z.object({ on: z.boolean() }), req.body); await one('update users set mail_off=not $2 where id=$1 returning id', [req.user.id, on]); res.json({ ok: true }); });
 closed.post('/me/two-step/send', loginLimit, async (req, res) => {
   const u = await one('select * from users where id=$1', [req.user.id]);
   if (u.mail_on) await mailCode(u, u.code_email);
@@ -303,11 +339,13 @@ async function addUser(b, c) {
 }
 /** Returns null when the email went out, or the reason why it did not. The person exists either way. */
 async function invite(req, u) {
-  try { await sendPasswordEmail(u.email, home(req)); await one('update users set invited_at=now() where id=$1 returning id', [u.id]); return null; }
+  try { if (mailReady()) await sendLink(await one('select * from users where id=$1', [u.id]), true); else await sendPasswordEmail(u.email, home(req)); await one('update users set invited_at=now() where id=$1 returning id', [u.id]); return null; }
   catch (e) { return e.message; }
 }
-const needEmail = () => { if (!firebaseReady()) fail(400, 'Invitation emails are not set up on this server. Set a first password instead.'); };
+const needEmail = () => { if (!firebaseReady() && !mailReady()) fail(400, 'Invitation emails are not set up on this server. Set a first password instead.'); };
 
+/** With a first password nothing secret is emailed: only that the account exists, and who has the password. */
+const tellMade = (list) => sendAll(list.map((u) => ({ ...u, code_email: null })), { subject: 'Your Marksense account is ready', lines: ['Your college added you to Marksense. Your admin gives you a first password. Sign in with this email address, and choose your own password there.'], button: ['Sign in', '/login'] });
 closed.post('/admin/users', admin, async (req, res) => {
   const { password, ...b } = check(NewUser, req.body);
   if (b.role === 'student' && !b.roll_no) fail(400, 'Students need a roll number.');
@@ -318,6 +356,7 @@ closed.post('/admin/users', admin, async (req, res) => {
   const u = await tx((c) => addUser({ ...b, ...place, by: req.user.id, hash, demo: req.user.shared }, c));
   await log(req.user.id, 'user.create', `Added ${b.role} ${b.name}`);
   const problem = password ? null : await invite(req, u);
+  if (password) tellMade([u]);
   res.status(201).json({ ...pub(u), invited: !password && !problem, problem });
 });
 
@@ -360,6 +399,7 @@ closed.post('/admin/users/import', admin, async (req, res) => {
   const made = await tx(async (c) => { const out = []; for (const p of people) out.push(await addUser({ ...p, by: req.user.id, hash, demo: req.user.shared }, c)); return out; });
   await log(req.user.id, 'user.import', `Added ${made.length} people from a list`);
   let failed = 0;
+  if (b.password) tellMade(made);
   if (!b.password) for (let i = 0; i < made.length; i += 5) failed += (await Promise.all(made.slice(i, i + 5).map((u) => invite(req, u)))).filter(Boolean).length;
   res.status(201).json({ added: made.length, ready: 0, problems: [], not_sent: failed });
 });
@@ -374,12 +414,17 @@ closed.post('/admin/users/:id/reset', admin, async (req, res) => {
   if (!u.active) fail(409, 'Reactivate this account first.');
   if (password) {
     if (u.id === req.user.id) fail(409, 'Change your own password under Account.');
-    await one(`update users set password_hash=$2, must_change_password=true, firebase_uid=null, totp_on=false, totp_secret=null, recovery_codes='{}', token_version=token_version+1 where id=$1 returning id`, [u.id, await bcrypt.hash(password, 10)]);
+    await one(`update users set password_hash=$2, must_change_password=true, firebase_uid=null, totp_on=false, totp_secret=null, mail_on=false, code_email=null, reset_hash=null, recovery_codes='{}', token_version=token_version+1 where id=$1 returning id`, [u.id, await bcrypt.hash(password, 10)]);
+    sendAway(u); changedMail({ ...u, code_email: null });
   } else {
     needEmail();
+    if (mailReady()) await one('update users set code_email=null, mail_on=false where id=$1 returning id', [u.id]); // a lost mailbox must not get the link
     const problem = await invite(req, u);
     if (problem) fail(502, problem);
-    // From now on the emailed link decides. Clearing the old connection also repairs a lost Firebase account.
+    sendAway(u);
+    // With our own link the old password works until a new one is chosen. With Firebase's, its link decides from now on.
+    if (mailReady()) await one(`update users set totp_on=false, totp_secret=null, recovery_codes='{}', token_version=token_version+$2::int where id=$1 returning id`, [u.id, u.id === req.user.id ? 0 : 1]);
+    else    // Clearing the old connection also repairs a lost Firebase account.
     await one(`update users set password_hash=null, must_change_password=false, firebase_uid=null, totp_on=false, totp_secret=null, recovery_codes='{}', token_version=token_version+$2::int where id=$1 returning id`, [u.id, u.id === req.user.id ? 0 : 1]);
   }
   await log(req.user.id, 'password.reset', `For ${u.name}`);
@@ -417,6 +462,10 @@ closed.patch('/admin/users/:id', admin, async (req, res) => {
     await c.query('update users set department_id=$2, section_id=$3 where id=$1', [u.id, place.department_id, place.section_id]);
     if (role === 'student') await syncStudents(c, [u.id]);
   });
+  if (b.active === false && u.active) { sendAway(u); tellPerson(u, { subject: 'Your account was switched off', lines: ['An admin switched off your Marksense account. Your marks and records are kept.', 'If this is a mistake, talk to your college admin.'] }); }
+  else publish('you', { to: { user: u.id } });
+  if (b.active && !u.active) tellPerson(u, { subject: 'Your account is active again', lines: ['You can sign in again with your old password.'], button: ['Sign in', '/login'] });
+  if (email !== u.email) tellPerson(u, { subject: 'The email of your account was changed', lines: [`An admin changed your sign-in address to ${email}.`, 'If you did not expect this, talk to your college admin.'] });
   await log(req.user.id, 'user.update', b.active === undefined ? `Edited ${u.name}` : `${b.active ? 'Reactivated' : 'Deactivated'} ${u.name}`);
   res.json({ ok: true, problem: moved ? await invite(req, { ...u, email }) : null, invited: moved });
 });
@@ -429,6 +478,7 @@ closed.post('/admin/users/:id/erase', admin, async (req, res) => {
   if (!u.deletion_requested_at) fail(409, 'This person has not asked for their data to be deleted.');
   await tx(async (c) => {
     for (const t of ['practice_answers', 'material_views', 'study_plans', 'enrollments', 'material_notes', 'question_reports', 'attendance', 'submissions', 'poll_votes']) await c.query(`delete from ${t} where student_id=$1`, [u.id]);
+    await c.query('update attempts set marks_note=null where student_id=$1', [u.id]);
     await c.query("update activity set detail='' where user_id=$1", [u.id]);
     await c.query("update activity set detail='A person' where detail like '%' || $1 || '%'", [u.name]);
     await c.query('delete from attempt_events where attempt_id in (select id from attempts where student_id=$1)', [u.id]);
@@ -440,10 +490,11 @@ closed.post('/admin/users/:id/erase', admin, async (req, res) => {
     await c.query('delete from doubt_replies where author_id=$1', [u.id]);
     await c.query('update courses set instructor_id=null where instructor_id=$1', [u.id]);
     await c.query('update batches set instructor_id=null where instructor_id=$1', [u.id]);
-    await c.query(`update users set name='Removed user', email='removed-' || id || '@invalid', roll_no=null, password_hash=null, firebase_uid=null, totp_on=false, totp_secret=null, recovery_codes='{}',
+    await c.query(`update users set name='Removed user', email='removed-' || id || '@invalid', code_email=null, mail_to=null, reset_hash=null, mail_on=false, roll_no=null, password_hash=null, firebase_uid=null, totp_on=false, totp_secret=null, recovery_codes='{}',
       active=false, deletion_requested_at=null, token_version=token_version+1 where id=$1`, [u.id]);
     await log(req.user.id, 'user.erase', 'Personal data deleted on request', c);
   });
+  sendAway(u);
   res.json({ ok: true });
 });
 

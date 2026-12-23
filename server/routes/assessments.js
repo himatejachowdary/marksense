@@ -41,6 +41,7 @@ export async function assessmentFor(user, aid, opts = { write: true }) {
 export async function seatFor(user, courseId, studentId) {
   if (!(await one('select 1 where sees_seat($1,$2,$3)', [user.id, courseId, studentId]))) fail(404, 'Student not found in this course');
 }
+const when = (d) => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 const audience = (a) => ({ course: a.course_id, batches: a.batches.map((b) => b.id) });
 async function saveBatches(c, assessmentId, ids) {
   await c.query('delete from assessment_batches where assessment_id=$1', [assessmentId]);
@@ -116,7 +117,8 @@ r.post('/assessments/:id/publish', staff, async (req, res) => {
   if (bad.n) fail(409, `${bad.n === 1 ? 'One question is' : `${bad.n} questions are`} not approved yet. Review before publishing.`);
   await one("update assessments set status='published' where id=$1 returning id", [a.id]);
   await log(req.user.id, 'assessment.publish', `${a.course_code}: ${a.title}`);
-  publish('test', { ...audience(a), by: req.user.id, title: a.title, text: new Date(a.opens_at) <= new Date() ? 'is open now' : 'has been announced', url: '/tests' });
+  publish('test', { ...audience(a), by: req.user.id, title: a.title, text: new Date(a.opens_at) <= new Date() ? 'is open now' : 'has been announced', url: '/tests',
+    mail: { subject: `New test: ${a.title}`, lines: [`${a.course_title} (${a.course_code})`, `Opens ${when(a.opens_at)}\nCloses ${when(a.closes_at)}\nTime to write: ${a.duration_min} minutes, ${a.question_count} questions`], button: ['See my tests', '/tests'] } });
   res.json({ ok: true });
 });
 
@@ -140,7 +142,8 @@ r.post('/assessments/:id/release', staff, async (req, res) => {
   await sweepExpired();
   await one('update assessments set released_at=coalesce(released_at, now()) where id=$1 returning id', [a.id]);
   await log(req.user.id, 'assessment.release', `${a.course_code}: ${a.title}`);
-  publish('result', { ...audience(a), by: req.user.id, title: a.title, text: 'results are out', url: '/tests' });
+  publish('result', { ...audience(a), by: req.user.id, title: a.title, text: 'results are out', url: '/tests',
+    mail: { subject: `Results are out: ${a.title}`, lines: [`${a.course_title} (${a.course_code})`, 'Your marks, the correct answers and the topics to work on next are on your page.'], button: ['See my result', '/tests'] } });
   res.json({ ok: true });
 });
 
@@ -150,7 +153,7 @@ r.get('/assessments/:id/results', staff, async (req, res) => {
   await sweepExpired();
   // One row per student: the paper that counts, or the newest one if the instructor cancelled it.
   const attempts = await many(
-    `select u.id as student_id, u.name, u.roll_no, (select b.name from enrollments e join batches b on b.id=e.batch_id where e.course_id=$2 and e.student_id=u.id) as section, t.id as attempt_id, t.started_at, t.submitted_at, t.auto_submitted, t.focus_losses, t.score, t.max_score, t.pct, t.passed, t.voided, t.review, t.review_note, t.attempt_no,
+    `select u.id as student_id, u.name, u.roll_no, (select b.name from enrollments e join batches b on b.id=e.batch_id where e.course_id=$2 and e.student_id=u.id) as section, t.id as attempt_id, t.started_at, t.submitted_at, t.auto_submitted, t.focus_losses, t.score, t.score_was, t.max_score, t.pct, t.passed, t.voided, t.review, t.review_note, t.attempt_no,
        extract(epoch from t.submitted_at - t.started_at)::int as seconds, (select count(*)::int from attempts x where x.assessment_id=$1 and x.student_id=u.id) as sat,
        $3 + coalesce((select extra from extra_attempts e where e.assessment_id=$1 and e.student_id=u.id), 0) as allowed
      from users u left join lateral (select * from attempts x where x.assessment_id=$1 and x.student_id=u.id order by x.counts desc, x.id desc limit 1) t on true
@@ -200,6 +203,26 @@ r.post('/papers/:id/review', staff, async (req, res) => {
   });
   await log(req.user.id, `paper.${b.decision}`, `${t.name}, ${a.title}`);
   if (b.decision === 'cancelled') publish('test', { to: { user: t.student_id }, title: a.title, text: 'your paper was cancelled by the instructor', url: `/results/${t.id}` });
+  res.json({ ok: true });
+});
+/** Changes the marks of one paper, with a reason. The student's open page shows the new marks at once if results are out.
+ * The answers and topic percentages stay as they were graded. Entering the first marks again takes the change back. */
+r.post('/papers/:id/marks', staff, async (req, res) => {
+  const t = await one('select t.*, u.name from attempts t join users u on u.id=t.student_id where t.id=$1', [id(req.params.id)]);
+  if (!t) fail(404, 'Paper not found');
+  const a = await assessmentFor(req.user, t.assessment_id, {});
+  await seatFor(req.user, a.course_id, t.student_id);
+  if (!t.submitted_at || t.voided) fail(409, t.voided ? 'This paper is cancelled.' : 'This student is still writing.');
+  const b = check(z.object({ score: z.number().min(0).max(t.max_score, `can be at most ${t.max_score}`), note: z.string().trim().max(500).default('') }), req.body);
+  const first = t.score_was ?? t.score, back = b.score === first;
+  if (!back && b.note.length < 5) fail(400, 'Write a short reason. The student will see it.');
+  await tx(async (c) => {
+    await c.query(`update attempts set score=$2, pct=round((100*$2::float8/max_score)::numeric,1)::float8, passed=100*$2::float8/max_score >= $3::int, score_was=$4, marks_note=$5 where id=$1`, [t.id, b.score, a.pass_pct, back ? null : first, back ? null : b.note]);
+    await recount(c, t.assessment_id, t.student_id);
+  });
+  await log(req.user.id, 'paper.marks', `${t.name}, ${a.title}: ${t.score} to ${b.score}`);
+  if (a.phase === 'released' || a.released) publish('result', { to: { user: t.student_id }, title: a.title, text: 'your marks were changed', url: `/results/${t.id}`,
+    mail: { subject: `Your marks were changed: ${a.title}`, lines: [`${a.course_title} (${a.course_code})`, 'Your instructor changed the marks of your paper and wrote a reason. Both are on your result page.'], button: ['See my result', `/results/${t.id}`] } });
   res.json({ ok: true });
 });
 /** One more chance for one student while the test is open. */

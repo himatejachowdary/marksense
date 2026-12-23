@@ -158,7 +158,7 @@ r.get('/attempts/:id/result', student, async (req, res) => {
   if (!t.submitted_at) fail(409, 'This attempt is still in progress.');
   const certificate = t.released && t.passed && !t.voided ? (await one('select code from certificates where attempt_id=$1', [t.id]))?.code ?? null : null;
   const reported = t.released ? (await many('select question_id from question_reports where student_id=$1', [req.user.id])).map((x) => x.question_id) : [];
-  const head = { certificate, reported, id: t.id, title: t.title, code: t.code, course: t.course, submitted_at: t.submitted_at, auto_submitted: t.auto_submitted, released: t.released && !t.voided, voided: t.voided, review_note: t.voided ? t.review_note : null, attempt_no: t.attempt_no, counts: t.counts };
+  const head = { certificate, reported, id: t.id, title: t.title, code: t.code, course: t.course, submitted_at: t.submitted_at, auto_submitted: t.auto_submitted, released: t.released && !t.voided, voided: t.voided, review_note: t.voided ? t.review_note : null, ...(t.released && !t.voided && { score_was: t.score_was, marks_note: t.marks_note }), attempt_no: t.attempt_no, counts: t.counts };
   head.tries = await many('select id, attempt_no, counts, voided, submitted_at, case when $3 and not voided then pct end as pct from attempts where assessment_id=$1 and student_id=$2 and submitted_at is not null order by attempt_no', [t.assessment_id, req.user.id, t.released]);
   if (!t.released) for (const x of head.tries) delete x.pct;
   if (!head.released) return res.json(head);

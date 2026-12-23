@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { LETTERS, dateTime, num, post, useLoad } from '../api.js';
 import { PaperCheck } from './TestReport.jsx';
-import { ConfirmButton, Load, Outcome, Title, TopicBars, useAction } from '../ui.jsx';
+import { ConfirmButton, Field, Load, Modal, Outcome, Title, TopicBars, useAction } from '../ui.jsx';
 
 function CertificateButton({ r }) {
   const go = useNavigate();
@@ -18,6 +18,17 @@ function ReportQuestion({ attempt, q, sent, onDone }) {
   return <form className="inline no-print" onSubmit={async (e) => { e.preventDefault(); if (await run(() => post(`/attempts/${attempt}/report`, { question_id: q.id, note: e.target.note.value }), 'Sent to your instructor')) onDone(); }}><input name="note" autoFocus required minLength={5} maxLength={500} aria-label="What is wrong?" placeholder="What is wrong with it?" /><button className="btn" disabled={busy}>Send</button></form>;
 }
 
+/** For instructors: other marks for this paper, always with a reason. */
+function EditMarks({ r, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [run, busy] = useAction();
+  const save = async (e) => { e.preventDefault(); const f = e.target; if (await run(() => post(`/papers/${r.id}/marks`, { score: Number(f.score.value), note: f.note.value }), 'Marks saved')) { setOpen(false); onDone(); } };
+  return <><button className="btn small no-print" onClick={() => setOpen(true)}>Change marks</button>{open && <Modal title={`Marks for ${r.name}`} onClose={() => setOpen(false)}><form onSubmit={save}>
+    <Field label={`Marks out of ${r.max_score}`} hint={r.score_was != null ? `Graded at first: ${num(r.score_was)}. Enter that again to undo the change.` : undefined}><input name="score" type="number" min={0} max={r.max_score} step="0.25" required autoFocus defaultValue={r.score} /></Field>
+    <Field label="Reason" hint="The student sees this text."><textarea name="note" rows={3} maxLength={500} defaultValue={r.marks_note ?? ''} /></Field><p className="hint">Topic percentages stay as the answers were graded.</p>
+    <div className="form-foot"><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn primary" disabled={busy}>Save marks</button></div></form></Modal>}</>;
+}
+
 export default function Result({ staff }) {
   const { id } = useParams();
   const s = useLoad(staff ? `/teach/attempts/${id}` : `/attempts/${id}/result`);
@@ -28,7 +39,7 @@ export default function Result({ staff }) {
     {r.voided && !staff ? <div className="notice bad"><p><strong>Your instructor cancelled this paper.</strong> {r.review_note} It does not count. If you think this is a mistake, talk to your instructor.</p></div>
     : !r.released ? <div className="notice"><p><strong>Your answers are in.</strong> The score and the correct answers appear on this page the moment your instructor releases the results. You can leave it open.</p><Link className="btn" to="/tests">Back to Tests</Link></div> : <>
       {staff && <section className="no-print"><h2>{r.counts ? 'During the test' : `Attempt ${r.attempt_no}, a better one counts`}</h2><PaperCheck paper={{ ...r, attempt_id: r.id }} onDone={s.reload} /></section>}
-      <div className="split even"><section className="score"><span className={`stamp ${r.passed ? 'ok' : ''}`}>{Math.round(r.pct)}%</span><p><b className="big-score">{num(r.score)}<i>/{r.max_score}</i></b><Outcome passed={r.passed} /><br /><span className="muted">{r.pass_pct}% needed to pass</span></p></section>
+      <div className="split even"><section className="score"><span className={`stamp ${r.passed ? 'ok' : ''}`}>{Math.round(r.pct)}%</span><p><b className="big-score">{num(r.score)}<i>/{r.max_score}</i></b><Outcome passed={r.passed} /><br /><span className="muted">{r.pass_pct}% needed to pass</span>{r.score_was != null && <><br /><span className="changed">Changed by {staff ? 'an' : 'your'} instructor from {num(r.score_was)}{r.marks_note && `: ${r.marks_note}`}</span></>}</p>{staff && !r.voided && <EditMarks r={r} onDone={s.reload} />}</section>
         <section><h2>By topic</h2><TopicBars rows={r.topics} /></section></div>
       <section><div className="head-row"><h2>Answers</h2><label className="check"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />Only what went wrong</label></div>
         <ol className="answers">{r.questions.map((q, n) => (!only || !q.is_correct) && <li key={q.id} value={n + 1}>
