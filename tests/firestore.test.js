@@ -91,6 +91,31 @@ test('a chosen password lives with Firebase, and signing in works with it', asyn
   assert.equal((await (await fetch(`${base}/health`)).json()).data, 'firestore');
   s.closeAllConnections(); s.close();
 });
+test('the admin made in the Firebase console: old password gone, linked once, a later reset survives a restart', async () => {
+  const serve = async () => {
+    const { default: app } = await import('../server/app.js');
+    const s = await new Promise((r) => { const x = app.listen(0, () => r(x)); });
+    return { post: async (p, b) => { const r = await fetch(`http://localhost:${s.address().port}/api${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return [r.status, await r.json()]; }, stop: () => { s.closeAllConnections(); s.close(); } };
+  };
+  const email = 'boss@invented.example', s = await serve(), login = (password, consent) => s.post('/auth/login', { email, password, consent });
+  try {
+    Object.assign(process.env, { ADMIN_EMAIL: email, ADMIN_PASSWORD: 'random old one' });
+    await db.close(); await db.init();
+    assert.equal((await login('random old one'))[0], 200);
+    accounts.set(email, { password: 'chosen in console', uid: 'uid-boss' });
+    delete process.env.ADMIN_PASSWORD; process.env.ADMIN_FIREBASE_UID = 'uid-boss';
+    const before = await db.one('select id, token_version from users where email=$1', [email]);
+    await db.close(); await db.init();
+    const u = await db.one('select * from users where email=$1', [email]);
+    assert.equal(u.id, before.id); assert.equal(u.password_hash, null); assert.ok(u.token_version > before.token_version, 'old sessions end');
+    assert.equal((await login('random old one'))[0], 401);
+    assert.deepEqual([(await login('chosen in console'))[1].need, (await login('chosen in console', true))[0], (await login('chosen in console'))[0]], ['consent', 200, 200]);
+    const mails = accounts.size; await s.post('/auth/forgot', { email }); assert.equal(accounts.size, mails);
+    await db.one("update users set password_hash='kept', firebase_uid=null where id=$1 returning id", [u.id]);
+    await db.close(); await db.init();
+    assert.equal((await db.one('select password_hash from users where id=$1', [u.id])).password_hash, 'kept');
+  } finally { s.stop(); delete process.env.ADMIN_EMAIL; delete process.env.ADMIN_PASSWORD; delete process.env.ADMIN_FIREBASE_UID; }
+});
 test('an older server stops working as soon as a newer one has started', async () => {
   const name = [...docs.keys()].find((k) => k.endsWith('/meta/server')), d = docs.get(name);
   docs.set(name, { ...d, updateTime: time(), fields: { ...d.fields, server: { stringValue: 'another' } } });

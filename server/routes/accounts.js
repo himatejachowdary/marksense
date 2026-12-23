@@ -137,8 +137,9 @@ open.post('/auth/forgot', forgotLimit, async (req, res) => {
   const u = await one('select * from users where email=$1 and active', [email]);
   // Not awaited: a slower answer would give away that the address exists.
   // Who has a password with Firebase gets Firebase's own email; only Firebase can change that password.
-  if (u && !u.shared && !(u.firebase_uid && firebaseReady()) && mailReady() && mailbox(u)) sendLink(u).catch((e) => console.error('reset email:', e.message));
-  else if (u && !u.password_hash && firebaseReady()) await sendPasswordEmail(email, home(req)).catch((e) => console.error('reset email:', e.code ?? e.message));
+  // Not so for an invented admin address: Firebase would write to that address, which may belong to a stranger.
+  if (u && !u.shared && !(u.firebase_uid && !u.linked_uid && firebaseReady()) && mailReady() && mailbox(u)) sendLink(u).catch((e) => console.error('reset email:', e.message));
+  else if (u && !u.password_hash && !u.linked_uid && firebaseReady()) await sendPasswordEmail(email, home(req)).catch((e) => console.error('reset email:', e.code ?? e.message));
   res.json({ ok: true });
 });
 open.post('/auth/logout', (_req, res) => { endSession(res); res.json({ ok: true }); });

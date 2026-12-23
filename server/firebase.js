@@ -68,7 +68,11 @@ export async function sendPasswordEmail(email, returnTo) {
  */
 export async function userFor({ uid, email, verified }, { consent = false } = {}) {
   const known = await one('select * from users where firebase_uid=$1', [uid]);
-  if (known) return known;
+  if (known) {
+    if (known.consent_at) return known;
+    if (!consent) fail(428, 'Please read and accept the privacy notice to finish.', 'consent');
+    return one('update users set consent_at=now() where id=$1 returning *', [known.id]);
+  }
   if (!verified) fail(403, 'Open the link in your invitation email first. If you cannot find it, choose "Forgot password?" to get a new one.');
   const invited = await one('select * from users where email=$1 and firebase_uid is null and password_hash is null', [email]);
   if (!invited) fail(403, 'There is no Marksense account for this email. Ask your admin to add you.');

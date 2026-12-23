@@ -22,7 +22,7 @@ The server has its own Firebase account, `render@…`, which it makes at its fir
 
 | Name | Where it comes from |
 |---|---|
-| `ADMIN_PASSWORD` | random, made by Render. As `admin@marksense.com` press **Forgot password** and choose your own through the emailed link |
+| `ADMIN_FIREBASE_UID` | the admin's account. Make it in the Firebase console under **Authentication → Users → Add user**, with `admin@marksense.com` and a password of your own, and copy its **User UID** into `render.yaml`. The id is no secret. Another id replaces the earlier password |
 | `BREVO_API_KEY`, `MAIL_FROM` | taken from the service `codesync-server` in the same workspace. Without that service, replace those lines in `render.yaml` by `sync: false` and Render asks for them. They come from https://app.brevo.com: a confirmed address under **Senders**, and a key under **SMTP & API**. Under **Security → Authorised IPs**, Render's changing addresses must not be blocked |
 
 With Brevo set, every sign-in of an admin asks for a code. For `admin@marksense.com` it goes to the mailbox in `MAIL_FROM`. If emails ever fail and you are locked out, remove `BREVO_API_KEY` on Render: the code is then not asked for.
@@ -55,7 +55,7 @@ Add them on Render under **Environment**. The app works without them.
 - Live updates: open a test as a student in one window. In the other, press **+5 min** in the instructor's live view. The clock changes within a second or two.
 - Generate questions as instructor. The drafts name your model, not "offline drafter".
 - As **your own** admin, add an instructor with an address of your own (the public demo admin cannot send emails) and "Email a link". The email arrives (look in spam), and you can sign in with the password you choose.
-- Sign in with your `ADMIN_EMAIL`, after choosing its password through **Forgot password**. The code comes to the mailbox in `MAIL_FROM`.
+- Sign in with your `ADMIN_EMAIL` and the password you gave it in the Firebase console. The code comes to the mailbox in `MAIL_FROM`.
 - As instructor, open a released paper in the reports and press **Change marks**. The student's open page shows it without a refresh.
 - The demo data is fresh. Streaks and open tests are dated from the day it was created. To renew it, run `firebase firestore:delete --all-collections --project rollbook-12232132` and at once restart the service on Render (**Manual Deploy → Restart service**). **This deletes everything that is stored online.**
 - The repository is public and the README has your name, roll number and links.

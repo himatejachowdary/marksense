@@ -127,7 +127,7 @@ Nobody can register. An admin adds instructors, students and other admins, one b
 
 "Forgot password?" gives the same answer for known and unknown addresses, so it cannot be used to find out who has an account. A password change or reset signs out every other device. Changing somebody's email ends the old connection and sends a new invitation.
 
-The first real admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the settings, never from the code, and must replace that password at the first sign-in.
+The first real admin comes from the settings, never from the code. Either you make the account in the Firebase console and set `ADMIN_EMAIL` and `ADMIN_FIREBASE_UID`, so the password is only ever typed at Firebase. Or you set `ADMIN_EMAIL` and `ADMIN_PASSWORD`, and that password must be replaced at the first sign-in.
 
 ## Security
 

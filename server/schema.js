@@ -275,6 +275,7 @@ group by t.student_id, s.course_id, s.id, s.released, t.submitted_at, q.topic_id
 
 /** Changes made after the first release. Safe to run at every start, on new and on existing databases. */
 export const UPGRADE = `
+alter table users add column if not exists linked_uid text; -- the ADMIN_FIREBASE_UID that was last applied to this account
 alter table users add column if not exists mail_off boolean not null default false; -- no course emails; security emails always go out
 alter table users add column if not exists reset_hash text; -- the link in a password email, hashed; it works once
 alter table users add column if not exists reset_until timestamptz;

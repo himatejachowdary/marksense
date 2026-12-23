@@ -30,9 +30,6 @@ services:
         generateValue: true
       - key: ADMIN_EMAIL
         value: admin@marksense.com
-      # Random. Nobody needs to know it: "Forgot password" emails the admin a link to choose one.
-      - key: ADMIN_PASSWORD
-        generateValue: true
       # The same Brevo account as an earlier project in this workspace. No secret stands in this file.
       - key: BREVO_API_KEY
         fromService:

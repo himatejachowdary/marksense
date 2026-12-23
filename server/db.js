@@ -74,12 +74,20 @@ async function newName(c) {
   await c.query("update users set email = replace(email, '@rollbook.test', '@marksense.test'), password_hash = case when password_hash = $1 then $2 else password_hash end where demo and email like '%@rollbook.test'", [rows[0].password_hash, await bcrypt.hash(DEMO_PASSWORD, 10)]);
 }
 
-/** Your own admin, from the settings and never from the code. The password must be replaced at the first sign-in. */
+/**
+ * Your own admin, from the settings and never from the code. Two ways:
+ * ADMIN_FIREBASE_UID: you made the account in the Firebase console, with its password. Only its id is set here, which is no secret.
+ * ADMIN_PASSWORD: a first password, which must be replaced at the first sign-in.
+ */
 async function firstAdmin(c) {
-  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase(), password = process.env.ADMIN_PASSWORD;
-  if (!email || !password) return;
-  if ((await c.query('select 1 from users where email=$1', [email])).rows.length) return;
-  await c.query("insert into users (name, email, role, password_hash, must_change_password) values ($1,$2,'admin',$3,true)", [process.env.ADMIN_NAME || 'Administrator', email, bcrypt.hashSync(password, 10)]);
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase(), password = process.env.ADMIN_PASSWORD, uid = process.env.ADMIN_FIREBASE_UID?.trim();
+  if (!email || !(password || uid)) return;
+  const known = (await c.query('select id, linked_uid from users where email=$1', [email])).rows[0];
+  if (!known) await c.query("insert into users (name, email, role, password_hash, must_change_password) values ($1,$2,'admin',$3,$4)", [process.env.ADMIN_NAME || 'Administrator', email, uid ? null : bcrypt.hashSync(password, 10), !uid]);
+  // Once for each id: a password that was reset later must survive a restart. Whatever let somebody in before stops working.
+  if (!uid || known?.linked_uid === uid) return;
+  const { rows: [u] } = await c.query("update users set linked_uid=$2, firebase_uid=$2, password_hash=null, must_change_password=false, reset_hash=null, reset_until=null, mail_code=null, token_version=token_version+1 where email=$1 and role='admin' returning id", [email, uid]);
+  if (u) await c.query('delete from sign_ins where user_id=$1 and not ok', [u.id]); // earlier wrong tries no longer block the address
 }
 
 /** Connects once, and on an empty database creates the tables and demo data. */
