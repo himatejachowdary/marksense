@@ -28,18 +28,22 @@ services:
         fromDatabase:
           name: marksense-db
           property: connectionString
-      # You paste these on Render. They are never stored in this file.
       - key: ADMIN_EMAIL
         value: admin@marksense.com
+      # Random. Nobody needs to know it: "Forgot password" emails the admin a link to choose one.
       - key: ADMIN_PASSWORD
-        sync: false
-      - key: FIREBASE_API_KEY
-        sync: false
-      - key: FIREBASE_SERVER_PASSWORD
-        sync: false
+        generateValue: true
+      # The same Brevo account as an earlier project in this workspace. No secret stands in this file.
       - key: BREVO_API_KEY
-        sync: false
+        fromService:
+          type: web
+          name: codesync-server
+          envVarKey: BREVO_API_KEY
       - key: MAIL_FROM
-        sync: false
-      # Add later under Environment, when you have them: AI_BASE_URL, AI_API_KEY, AI_MODEL,
+        fromService:
+          type: web
+          name: codesync-server
+          envVarKey: MAIL_FROM
+      # Add later under Environment: FIREBASE_API_KEY and FIREBASE_SERVER_PASSWORD (live updates through Firebase
+      # instead of this server), AI_BASE_URL, AI_API_KEY, AI_MODEL,
       # RECAPTCHA_SITE_KEY, RECAPTCHA_SECRET, CONTACT_EMAIL. The app works without each of them.

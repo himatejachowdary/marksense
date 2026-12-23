@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from './ui.jsx';
-import { api, apart } from './api.js';
+import { api, apart, liveLine } from './api.js';
 
 /**
  * Keeps one open line to the server while somebody is signed in. The server says "something changed" and every useLoad()
@@ -38,11 +38,14 @@ export function LiveUpdates({ quiet }) {
       const { url } = await api('/live/line').catch(() => ({}));
       if (gone) return;
       if (url) return viaFirebase(url);
-      if (apart) { line = { readyState: 2, close: () => {} }; return later(); }
-      line = new EventSource('/api/live');
+      let own = '/api/live';
+      if (apart) try { own = await liveLine(); } catch { line = { readyState: 2, close: () => {} }; return later(); }
+      if (gone) return;
+      line = new EventSource(own);
       line.addEventListener('ready', () => { if (missed) tell({ kind: 'refresh' }); missed = false; });
       line.onmessage = (e) => hear(JSON.parse(e.data));
-      line.onerror = () => { missed = true; if (line.readyState === 2) later(); };
+      // The ticket in the address works for a minute only, so there each new try needs a new line.
+      line.onerror = () => { missed = true; if (apart) line.close(); if (line.readyState === 2) later(); };
     };
     // A tab in the background gives its line back after a minute, because browsers allow only a few per site.
     const seen = () => { clearTimeout(sleep); if (document.hidden) sleep = setTimeout(() => { missed = true; line.close(); line = { readyState: 2, close: () => {} }; }, 60_000); else if (line.readyState === 2) open(); };

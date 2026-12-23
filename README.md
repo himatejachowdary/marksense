@@ -197,7 +197,7 @@ An instructor can change the marks of one paper, with a reason. The student's op
 Wrong address (404), a page for another role (403), a mistake in the page (500), no connection, an account that was switched off, and a password link that is too old each have a page that says what to do next.
 
 ### Live updates
-Each open page listens to one line in Firebase Realtime Database. A message says only that something changed; the page then asks the normal API, so every access rule still applies and no mark travels through it. It is sent only to people of that course and section. Without Firebase the server sends the same messages itself (`GET /api/live`, server-sent events), and where neither is possible pages look again every 20 seconds.
+Each open page listens to one line in Firebase Realtime Database. While its two keys are not set, the page listens to our own server instead (server-sent events), with the same notes. A message says only that something changed; the page then asks the normal API, so every access rule still applies and no mark travels through it. It is sent only to people of that course and section. Without Firebase the server sends the same messages itself (`GET /api/live`, server-sent events), and where neither is possible pages look again every 20 seconds.
 
 PostgreSQL is the only database that keeps data. The Realtime Database holds the last note for each person, which the next one overwrites.
 

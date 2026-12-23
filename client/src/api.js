@@ -25,6 +25,8 @@ export async function api(path, { method = 'GET', body, headers } = {}) {
   }
   return data;
 }
+/** The live line of our own server, for a website at another address. */
+export const liveLine = async () => `${AWAY}/api/live?ticket=${(await api('/ticket', { method: 'POST', body: { path: '/api/live' } })).ticket}`;
 /** Links to files. A browser sends no header with those, so each click gets a ticket that opens this one file for a minute. */
 if (AWAY) document.addEventListener('click', async (e) => {
   const a = e.target.closest?.('a[href^="/api/"]'); if (!a) return;

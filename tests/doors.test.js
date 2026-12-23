@@ -68,6 +68,9 @@ test('the website at the other address gets its session in a header; nobody else
   assert.equal((await fetch(`${t.base}/auth/me`, { method: 'OPTIONS', headers: { origin: WEB } })).status, 204);
   assert.equal((await fetch(`${t.base}/auth/me?ticket=${token}`)).status, 401, 'a session never works from an address');
   const ticket = async (path) => (await (await fetch(`${t.base}/ticket`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ path }) })).json()).ticket;
+  const live = await fetch(`${t.base}/live?ticket=${await ticket('/api/live')}`, { headers: { origin: 'https://site.example' } });
+  assert.equal(live.status, 200, 'the live line opens with a ticket'); assert.match(live.headers.get('content-type'), /event-stream/); assert.equal(live.headers.get('access-control-allow-origin'), process.env.WEB_ORIGIN);
+  await live.body.cancel();
   const one = await ticket('/api/me/export');
   assert.equal((await fetch(`${t.base}/me/export?ticket=${one}`)).status, 200);
   assert.equal((await fetch(`${t.base}/auth/me?ticket=${one}`)).status, 401, 'a ticket opens one path only');
