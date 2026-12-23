@@ -3,6 +3,7 @@ rules_version = '2';
 // may read and write here.
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /{document=**} { allow read, write: if request.auth != null && request.auth.uid == '79hnhPsOSgh9qs68ywmccQq6rAi1'; }
     // A developer's computer has another account and may only use this corner, for trials.
     match /trial/{document=**} { allow read, write: if request.auth != null && request.auth.uid == 'XsPchOECPVXDZCvhCt9hjmPF66n2'; }
   }

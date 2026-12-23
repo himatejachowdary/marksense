@@ -5,7 +5,7 @@
     "live": {
       "$line": {
         ".read": "$line.length === 43",
-        ".write": "auth != null && auth.uid === 'XsPchOECPVXDZCvhCt9hjmPF66n2'",
+        ".write": "auth != null && (auth.uid === '79hnhPsOSgh9qs68ywmccQq6rAi1' || auth.uid === 'XsPchOECPVXDZCvhCt9hjmPF66n2')",
         ".validate": "$line.length === 43 && newData.hasChildren(['at', 'kind'])",
         "at": {
           ".validate": "newData.isNumber()"

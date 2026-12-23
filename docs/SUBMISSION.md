@@ -33,9 +33,9 @@
 | 3:00 | Student: recommendations, daily review, ask about a note | Every topic below 50% gets a next step, and answers show their source |
 | 4:30 | Instructor: generate from notes, fix the flagged question, approve | How the source check works, and why a person decides |
 | 6:30 | Build a test for section Alpha and publish it, results, release, then Reports: Watch list | Only Alpha gets the test, the question analysis, and why the list gives reasons |
-| 7:30 | Two windows: live view, **+5 min** while a student writes | The deadline is in the database, so the student's page only follows it |
+| 7:30 | Two windows: live view, **+5 min** while a student writes | The deadline is on the server, so the student's page only follows it |
 | 8:00 | Head of department: choose who teaches a subject in section Alpha, then sign in as that person | One teacher, one subject, one section: nobody sees more than they need |
-| 8:45 | Architecture drawing in the README | What Firebase does (sign-in, live notes), and what our database decides |
+| 8:45 | Architecture drawing in the README | What Firestore keeps, why the queries run in PostgreSQL in memory, and what happens when the server stops |
 | 9:45 | `server/schema.js` | The unique constraint, the trigger, the `topic_scores` view |
 | 11:00 | `server/grading.js` `finalize()` | Why there is a lock, and what a second click does |
 | 12:00 | `server/ai.js` `parseDrafts()` | Never trusting the model's reply |

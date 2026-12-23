@@ -37,7 +37,7 @@ The demo admin is public, so it manages only fictional people and those it adds 
 
 ## Run it on your computer
 
-You need Node.js 20 or newer. There is no database to install.
+You need Node.js 22 or newer. There is no database to install.
 
 ```
 npm install
@@ -61,11 +61,12 @@ To use your own PostgreSQL, Firebase project or AI provider, copy `.env.example`
 |---|---|---|
 | Frontend | React 19, Vite, plain CSS | Small bundle and no UI kit; the look is our own |
 | Backend | Node.js, Express 5, zod | One language throughout, every input checked |
-| Database | PostgreSQL | The rules need transactions, unique constraints and views |
+| Data | Cloud Firestore | Keeps everything online: people, courses, files, questions, attempts, answers. Free, and a restart of the server loses nothing |
+| Queries | PostgreSQL, in the memory of the server (PGlite) | Reports need joins and averages, and the rules need transactions, unique constraints and views. Firestore has no joins |
 | Scrolling | Lenis | Smooth wheel and link scrolling, off for people who prefer less motion |
-| Local database | PGlite | PostgreSQL compiled to WebAssembly, so the same SQL runs without an install |
+| Local database | PGlite in a folder | The same SQL on a laptop, without an install or a Firebase account |
 | Live updates | Firebase Realtime Database | Reaches every open page even with several servers. It carries notes, never data |
-| Sign-in | Our own server (bcrypt), with Firebase Authentication as the fallback when no email service is set, and for the server's own Realtime Database account | Closed registration, links that work once |
+| Sign-in | Firebase Authentication | Keeps the passwords people choose. Our server keeps a hash (bcrypt) only for addresses without a mailbox: the demo accounts and an invented admin address |
 | Email | Brevo's web API | Works on free hosts, which block the usual mail ports |
 | AI | Any OpenAI-style chat API (Groq, Gemini, ...) | Switched by settings, with no code change |
 
@@ -76,8 +77,8 @@ Browser (React)
    ▼
 Express API ── checks role and ownership on every request
    ├── Brevo        sends codes, password links and course emails (REST)
-   ├── Firebase     live notes; password sign-in when Brevo is not set (REST)
-   ├── PostgreSQL   people, courses, files, questions, attempts, answers
+   ├── Firebase     Firestore: all data. Authentication: passwords. Realtime Database: live notes (REST)
+   ├── PostgreSQL   in memory: a working copy of Firestore, for queries and rules
    └── AI provider  question drafts and study plans; the key stays on the server
 ```
 
@@ -88,6 +89,7 @@ server/schema.js       tables, the approval trigger and the two views behind all
 server/grading.js      marking a paper, and collecting papers whose time ran out
 server/analytics.js    topic scores, recommendations, course progress, study days, the register
 server/live.js         who hears about a change, and the clock that opens and closes tests
+server/store.js        loads from and saves to Cloud Firestore     firestore.rules   only the server's account may enter
 server/signal.js       live updates through Firebase Realtime Database     database.rules.json   who may read and write there
 server/captcha.js      reCAPTCHA check at sign-in     server/mail.js   all emails (Brevo)
 server/integrity.js    signs that a paper deserves a second look
@@ -120,7 +122,7 @@ tests/                 business rules, access, AI, accounts and invitations, and
 
 Nobody can register. An admin adds instructors, students and other admins, one by one or as a list pasted from a spreadsheet, and assigns their courses in the same step. There are two ways in:
 
-- **Email link:** they get a link to choose a password, which works once, for seven days. Brevo sends it, and our server keeps a hash of the password. Without a Brevo key Firebase sends the link and keeps the password.
+- **Email link:** they get a link to choose a password, which works once, for seven days. Brevo sends it, and Firebase Authentication keeps the password. "Forgot password" is then Firebase's own email. Without a Brevo key Firebase sends the invitation too.
 - **First password:** the admin hands it over. The account can do nothing until the person replaces it.
 
 "Forgot password?" gives the same answer for known and unknown addresses, so it cannot be used to find out who has an account. A password change or reset signs out every other device. Changing somebody's email ends the old connection and sends a new invitation.
@@ -180,6 +182,17 @@ More, by role:
 | Admins | Invitations, import of class lists, sign-in reset, 25 to 100% extra time for a student, activity log, erasing personal data |
 | Everyone | Two-step sign-in, recent sign-ins, change password, sign out other devices, calendar file for Google Calendar or Outlook, text size, dark mode, installable on a phone |
 
+### How data is kept
+The assignment asks for PostgreSQL, MySQL or MongoDB. All rules and queries of this app are PostgreSQL. Online, the permanent copy of the data is in Cloud Firestore:
+
+1. When the server starts, it reads all documents (about 1,700 for the demo college) into PostgreSQL in its own memory.
+2. All SQL runs there.
+3. A trigger on each table notes which documents a change touches. The server saves them to Firestore before it answers, so a stop loses nothing.
+4. Small rows that belong together, such as the answers of one paper, share a document. That keeps within the free number of reads.
+5. During an update two servers run for a moment. The newer one signs a document that every save checks, so the older one can no longer write.
+
+With `DATABASE_URL` instead of `FIRESTORE=on`, the same app runs on a normal PostgreSQL server. The tests run on both, and the Firestore part has its own test (`tests/firestore.test.js`).
+
 ### Emails
 Sent with Brevo, in one plain layout. Fictional people never get any.
 
@@ -199,7 +212,7 @@ Wrong address (404), a page for another role (403), a mistake in the page (500),
 ### Live updates
 Each open page listens to one line in Firebase Realtime Database. While its two keys are not set, the page listens to our own server instead (server-sent events), with the same notes. A message says only that something changed; the page then asks the normal API, so every access rule still applies and no mark travels through it. It is sent only to people of that course and section. Without Firebase the server sends the same messages itself (`GET /api/live`, server-sent events), and where neither is possible pages look again every 20 seconds.
 
-PostgreSQL is the only database that keeps data. The Realtime Database holds the last note for each person, which the next one overwrites.
+The Realtime Database holds only the last note for each person, which the next one overwrites. The data itself is in Firestore.
 
 ### Fair tests
 The server records leaving the page or full screen, copying, pasting, printing and a second browser, and compares wrong answers between papers. Students are told before they start and in the privacy notice. These are **signs, not proof**: nothing is decided automatically. An instructor marks a paper as fine or cancels it with a reason, and can take that back. A camera, screen recording or a lockdown browser is not used, so a second phone goes unnoticed.
@@ -265,7 +278,9 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 ## Known limitations
 
 - Only single-answer questions with four options.
-- Files are limited to 4 MB and stored in PostgreSQL. Scanned PDFs have no text for the AI to read.
+- The server holds all data in memory. That suits a college department, not a million rows, and only one server can run at a time.
+- Firestore's free plan allows 50,000 reads and 20,000 writes a day. One start of the server takes about 1,700 reads.
+- Files are limited to 4 MB and stored with the data. Scanned PDFs have no text for the AI to read.
 - Leaving the test page is counted, not prevented. This is not a proctoring system.
 - Because ten wrong tries close an address, somebody could keep a known address closed on purpose. Demo accounts are exempt.
 - The limit on requests per network is kept in memory, so it applies per server instance.

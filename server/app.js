@@ -74,6 +74,7 @@ app.use((err, _req, res, _next) => {
   if (err.code === '23505') { status = 409; message = 'That already exists. Use a different value.'; }
   if (err.code === 'P0001') { status = 409; message = 'Only approved exam questions from this course can be used.'; }
   if (err.code === 'LIMIT_FILE_SIZE') { status = 413; message = 'Files can be at most 4 MB.'; }
+  if (typeof status === 'string') { status = 503; message = 'The data cannot be reached right now. Please try again in a minute.'; } // Firestore names its errors, such as PERMISSION_DENIED
   if (!status || status >= 500) console.error(err);
   res.status(status || 500).json({ error: status ? message : 'Something went wrong on our side. Please try again.', need: err.need });
 });
