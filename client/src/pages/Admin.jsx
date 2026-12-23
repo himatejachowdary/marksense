@@ -10,7 +10,7 @@ import { Choose } from './Departments.jsx';
 
 /** Main admins can look at one department at a time. Department admins always see their own, so nothing is shown to them. */
 function DepartmentSelect({ value, onChange, all = 'All departments' }) {
-  const main = useUser().main, s = useLoad(main ? '/admin/departments' : '/auth/config', { live: false });
+  const main = useUser().main, s = useLoad(main ? '/admin/departments' : '/auth/config');
   return main && s.data?.departments?.length ? <select aria-label="Department" value={value} onChange={(e) => onChange(e.target.value)}><option value="">{all}</option>{s.data.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select> : null;
 }
 
@@ -57,14 +57,14 @@ export function People() {
   const role = ROLES.some(([r]) => r === params.get('role')) ? params.get('role') : 'instructor';
   const word = role === 'admin' ? 'admin' : role;
   const [f, setF] = useState({ status: '', search: '', department: params.get('department') ?? '', section: params.get('section') ?? '' });
-  const colleges = useLoad('/admin/departments', { live: false }), depts = colleges.data?.departments ?? [];
+  const colleges = useLoad('/admin/departments'), depts = colleges.data?.departments ?? [];
   const sections = depts.filter((d) => !f.department || String(d.id) === f.department).flatMap((d) => d.sections.map((x) => ({ ...x, label: me.main && !f.department ? `${d.code} ${x.name}` : x.name })));
   const [edit, setEdit] = useState(params.get('add') ? { role, department_id: Number(params.get('department')) || undefined } : null);
   const [reset, setReset] = useState(null);
   const [importing, setImporting] = useState(false);
   const [on, setOn] = useState(new Set());
   const [run, busy] = useAction();
-  const courses = useLoad('/courses?search=', { live: false }), plain = courses.data?.filter((c) => !c.batches.length) ?? [];
+  const courses = useLoad('/courses?brief=yes'), plain = courses.data?.filter((c) => !c.batches.length) ?? [];
   useEffect(() => { setOn(new Set()); }, [role, f]);
   const bulk = async (body, done) => { if (await run(() => post('/admin/users/bulk', { ids: [...on], ...body }), (r) => `${done}: ${r.changed}${r.skipped ? `, left out: ${r.skipped}` : ''}`)) { setOn(new Set()); s.reload(); } };
   const s = useLoad(`/admin/users?${new URLSearchParams({ ...f, section: role === 'student' ? f.section : '', role, search: useDebounced(f.search) })}`);
@@ -110,9 +110,9 @@ function PersonForm({ u, onClose, onDone }) {
   const [picked, setPicked] = useState([]);
   const me = useUser();
   const [place, setPlace] = useState({ department_id: u.department_id ?? me.department?.id ?? '', section_id: u.section_id ?? '' });
-  const colleges = useLoad('/admin/departments', { live: false }), depts = colleges.data?.departments ?? [], dept = depts.find((d) => d.id === Number(place.department_id));
+  const colleges = useLoad('/admin/departments'), depts = colleges.data?.departments ?? [], dept = depts.find((d) => d.id === Number(place.department_id));
   const access = useAccess();
-  const courses = useLoad('/courses?search=');
+  const courses = useLoad('/courses?brief=yes');
   const [run, busy] = useAction();
   const toast = useToast();
   const submit = async (e) => {
@@ -172,7 +172,7 @@ export function AdminCourses() {
     {enrol && <Enrolment c={enrol} onClose={() => setEnrol(null)} onDone={() => { setEnrol(null); s.reload(); }} />}</>;
 }
 function CourseForm({ c, onClose, onDone }) {
-  const me = useUser(), colleges = useLoad('/admin/departments', { live: false }), sections = c.batches?.length > 0;
+  const me = useUser(), colleges = useLoad('/admin/departments'), sections = c.batches?.length > 0;
   const people = useLoad('/admin/users?role=instructor&status=active');
   const [run, busy] = useAction();
   const submit = async (e) => {

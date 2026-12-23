@@ -106,7 +106,7 @@ r.get('/me/export', async (req, res) => {
     doubts: await many('select title, body, created_at from doubts where author_id=$1 order by id', p),
     doubt_replies: await many('select body, created_at from doubt_replies where author_id=$1 order by id', p),
     attendance: await many('select s.title, s.starts_at, a.status from attendance a join class_sessions s on s.id=a.session_id where a.student_id=$1 order by s.starts_at', p),
-    assignments: await many('select a.title, s.body, s.link, s.file_name, s.submitted_at, s.marks, a.max_marks, s.feedback from submissions s join assignments a on a.id=s.assignment_id where s.student_id=$1 order by s.id', p),
+    assignments: await many(`select a.title, (select json_agg(q->>'text') from jsonb_array_elements(a.questions) q) as questions, s.answers, s.points, s.body, s.link, s.file_name, s.submitted_at, s.marks, a.max_marks, s.feedback from submissions s join assignments a on a.id=s.assignment_id where s.student_id=$1 order by s.id`, p),
     poll_votes: await many('select p.question, p.options->>v.choice as choice from poll_votes v join polls p on p.id=v.poll_id where v.student_id=$1', p),
     question_reports: await many('select q.text as question, r.note, r.created_at from question_reports r join questions q on q.id=r.question_id where r.student_id=$1', p),
     certificates: await many('select k.code, a.title, k.created_at from certificates k join attempts t on t.id=k.attempt_id join assessments a on a.id=t.assessment_id where t.student_id=$1', p),

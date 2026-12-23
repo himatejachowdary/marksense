@@ -4,7 +4,9 @@ import { many, one, log, tx } from '../db.js';
 import { allow } from '../auth.js';
 import { BatchIds, check, courseFor, fail, id, targets, text } from '../http.js';
 import { progress, publish } from '../live.js';
-import { readUpload, upload } from './courses.js';
+import { generateTasks } from '../ai.js';
+import { readUpload, upload } from '../upload.js';
+import { AiIn, aiSource } from './questions.js';
 
 // Everything around the lesson: sections, classes with attendance, assignments and polls.
 const r = Router();
@@ -97,7 +99,11 @@ r.put('/classes/:id/attendance', staff, async (req, res) => {
 });
 
 // ---- assignments ----
-const Assignment = z.object({ title: text(150), body: z.string().trim().max(10_000).default(''), max_marks: z.number().int().min(1).max(100), due_at: z.coerce.date(), batch_ids: BatchIds, topic_id: z.number().int().nullable().default(null), allow_late: z.boolean().default(true) });
+/** The questions of an assignment, each with its own marks. `guide` says what a full answer contains; students never see it. */
+const Tasks = z.array(z.object({ text: text(3000), marks: z.number().min(0.5).max(100), guide: z.string().trim().max(3000).default('') })).max(30, 'can be at most 30');
+const total = (list) => list.reduce((n, q) => n + q.marks, 0);
+const fits = (list) => { const n = total(list); return Number.isInteger(n) && n <= 100 ? n : fail(400, n > 100 ? `The questions have ${n} marks together. An assignment can have at most 100.` : 'The marks of all questions together must be a whole number.'); };
+const Assignment = z.object({ title: text(150), body: z.string().trim().max(10_000).default(''), questions: Tasks.default([]), max_marks: z.number().int().min(1).max(100).default(20), due_at: z.coerce.date(), batch_ids: BatchIds, topic_id: z.number().int().nullable().default(null), allow_late: z.boolean().default(true) });
 r.get('/assignments', async (req, res) => {
   res.json(await many(`select a.id, a.title, a.max_marks, a.due_at, a.allow_late, a.course_id, c.code, c.title as course, b.name as batch, tp.name as topic, x.submitted_at, x.marks, x.marked_at,
       case when $2 <> 'student' then ${EXPECTED('a')} end as expected,
@@ -113,17 +119,19 @@ r.post('/courses/:id/assignments', staff, async (req, res) => {
   const to = targets(c, b.batch_ids);
   if (b.topic_id && !(await one('select 1 from topics where id=$1 and course_id=$2', [b.topic_id, c.id]))) fail(400, 'Choose a topic of this course.');
   if (+b.due_at < Date.now()) fail(400, 'The due date must be in the future.');
+  const marks = b.questions.length ? fits(b.questions) : b.max_marks;
   // One assignment per section, so that each section keeps its own work and marks.
-  const made = await many('insert into assignments (course_id, batch_id, topic_id, title, body, max_marks, due_at, allow_late, created_by) select $1, unnest($2::int[]), $3,$4,$5,$6,$7::timestamptz,$8,$9 returning id, batch_id', [c.id, to, b.topic_id, b.title, b.body, b.max_marks, b.due_at, b.allow_late, req.user.id]);
+  const made = await many('insert into assignments (course_id, batch_id, topic_id, title, body, max_marks, due_at, allow_late, created_by, questions) select $1, unnest($2::int[]), $3,$4,$5,$6,$7::timestamptz,$8,$9,$10::jsonb returning id, batch_id', [c.id, to, b.topic_id, b.title, b.body, marks, b.due_at, b.allow_late, req.user.id, JSON.stringify(b.questions)]);
   await log(req.user.id, 'work.create', `${c.code}: ${b.title}`);
   for (const a of made) publish('work', { course: c.id, batches: [a.batch_id], by: req.user.id, title: b.title, text: 'is a new assignment', url: `/assignments/${a.id}`,
-    mail: { subject: `New assignment: ${b.title}`, lines: [`${c.title} (${c.code})`, `Due ${b.due_at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}, ${b.max_marks} marks`], button: ['Open the assignment', `/assignments/${a.id}`] } });
+    mail: { subject: `New assignment: ${b.title}`, lines: [`${c.title} (${c.code})`, `Due ${b.due_at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}, ${marks} marks`], button: ['Open the assignment', `/assignments/${a.id}`] } });
   res.status(201).json({ id: made[0].id, made: made.length });
 });
 r.get('/assignments/:id', async (req, res) => {
   const { row, course } = await owned('assignments', req);
   const out = { ...row, code: course.code, course: course.title, topic: (await one('select name from topics where id=$1', [row.topic_id]))?.name ?? null, batch: (await one('select name from batches where id=$1', [row.batch_id]))?.name ?? null };
-  const cols = 's.id, s.body, s.link, s.file_name, s.submitted_at, s.marks, s.feedback, s.marked_at, s.submitted_at > $2 as late';
+  if (req.user.role === 'student') out.questions = row.questions.map(({ guide: _g, ...q }) => q);
+  const cols = 's.id, s.body, s.answers, s.points, s.link, s.file_name, s.submitted_at, s.marks, s.feedback, s.marked_at, s.submitted_at > $2 as late';
   if (req.user.role === 'student') out.mine = await one(`select ${cols} from submissions s where s.assignment_id=$1 and s.student_id=$3`, [row.id, row.due_at, req.user.id]) ?? null;
   else out.students = await many(`select u.id as student_id, u.name, u.roll_no, ${cols} from users u left join submissions s on s.student_id=u.id and s.assignment_id=$1
     where sees_seat($5, $3, u.id) and u.role='student' and (s.id is not null or exists (select 1 from enrollments e where e.student_id=u.id and e.course_id=$3 and ($4::int is null or e.batch_id=$4::int))) order by u.roll_no`, [row.id, row.due_at, row.course_id, row.batch_id, req.user.id]);
@@ -131,10 +139,21 @@ r.get('/assignments/:id', async (req, res) => {
 });
 r.patch('/assignments/:id', staff, async (req, res) => {
   const { row, course } = await owned('assignments', req, true);
-  const b = { ...row, ...check(z.object({ title: text(150), body: z.string().trim().max(10_000), due_at: z.coerce.date(), allow_late: z.boolean() }).partial(), req.body) };
-  await one('update assignments set title=$2, body=$3, due_at=$4, allow_late=$5 where id=$1 returning id', [row.id, b.title, b.body, b.due_at, b.allow_late]);
+  const b = { ...row, ...check(z.object({ title: text(150), body: z.string().trim().max(10_000), due_at: z.coerce.date(), allow_late: z.boolean(), questions: Tasks }).partial(), req.body) };
+  // Answers belong to the questions as they were, so those stay fixed once somebody has handed in work.
+  const same = JSON.stringify(b.questions.map((q) => [q.text, q.marks])) === JSON.stringify(row.questions.map((q) => [q.text, q.marks]));
+  if (!same && await one('select 1 from submissions where assignment_id=$1 limit 1', [row.id])) fail(409, 'Students have handed in work, so the questions can no longer change.');
+  await one('update assignments set title=$2, body=$3, due_at=$4, allow_late=$5, questions=$6, max_marks=$7 where id=$1 returning id', [row.id, b.title, b.body, b.due_at, b.allow_late, JSON.stringify(b.questions), b.questions.length ? fits(b.questions) : row.max_marks]);
   await log(req.user.id, 'work.update', `${course.code}: ${b.title}`);
   res.json({ ok: true });
+});
+/** Written questions from the AI. Nothing is stored: they go into the form, where the teacher changes and keeps them. */
+r.post('/courses/:id/assignments/draft', staff, upload.single('file'), async (req, res) => {
+  const c = await courseFor(req.user, req.params.id, { write: true });
+  const b = check(z.object({ ...AiIn, count: z.coerce.number().int().min(1).max(15), marks: z.coerce.number().int().min(1).max(50).default(5), known: z.string().max(30_000).optional() }), req.body);
+  const topic = b.topic || (b.topic_id && (await one('select name from topics where id=$1 and course_id=$2', [b.topic_id, c.id]))?.name) || '';
+  const { sourceText } = await aiSource(req, c, b, `${b.count} written questions${topic && ` on ${topic}`}`);
+  res.json(await generateTasks({ course: c.title, topic, difficulty: b.difficulty, count: b.count, marks: b.marks, sourceText, existing: b.known ? b.known.split('\n') : [] }));
 });
 r.delete('/assignments/:id', staff, async (req, res) => {
   const { row, course } = await owned('assignments', req, true);
@@ -145,21 +164,22 @@ r.delete('/assignments/:id', staff, async (req, res) => {
 });
 r.post('/assignments/:id/submit', student, upload.single('file'), async (req, res) => {
   const { row, course } = await owned('assignments', req);
-  const b = check(z.object({ body: z.string().trim().max(20_000).default(''), link: Link }), req.body);
-  if (!b.body && !b.link && !req.file) fail(400, 'Write an answer, add a link or choose a file.');
+  const b = check(z.object({ body: z.string().trim().max(20_000).default(''), link: Link, answers: z.preprocess((v) => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch { return null; } }, z.array(z.string().trim().max(20_000)).max(30).default([])) }), req.body);
+  const answers = row.questions.map((_q, i) => b.answers[i] ?? '');
+  if (!b.body && !b.link && !req.file && !answers.some(Boolean)) fail(400, 'Write an answer, add a link or choose a file.');
   if (Date.now() > +row.due_at && !row.allow_late) fail(409, 'The due date has passed, and this assignment does not take late work.');
   const f = req.file ? await readUpload(req.file) : null;
   // A new version replaces the old one until the work is marked.
-  const s = await one(`insert into submissions (assignment_id, student_id, body, link, file_name, mime, file_data) values ($1,$2,$3,$4,$5,$6,$7)
-    on conflict (assignment_id, student_id) do update set body=excluded.body, link=excluded.link, file_name=excluded.file_name, mime=excluded.mime, file_data=excluded.file_data, submitted_at=now() where submissions.marked_at is null returning id, submitted_at`,
-  [row.id, req.user.id, b.body, b.link || null, f?.name ?? null, f?.mime ?? null, f ? req.file.buffer : null]);
+  const s = await one(`insert into submissions (assignment_id, student_id, body, link, file_name, mime, file_data, answers) values ($1,$2,$3,$4,$5,$6,$7,$8)
+    on conflict (assignment_id, student_id) do update set body=excluded.body, link=excluded.link, file_name=excluded.file_name, mime=excluded.mime, file_data=excluded.file_data, answers=excluded.answers, submitted_at=now() where submissions.marked_at is null returning id, submitted_at`,
+  [row.id, req.user.id, b.body, b.link || null, f?.name ?? null, f?.mime ?? null, f ? req.file.buffer : null, JSON.stringify(answers)]);
   if (!s) fail(409, 'This work was marked already, so it cannot be changed.');
   await log(req.user.id, 'work.submit', `${course.code}: ${row.title}`);
   progress(`work${row.id}`, row.course_id);
   res.status(201).json(s);
 });
 async function submissionFor(req, write) {
-  const s = await one('select s.*, a.course_id, a.title, a.max_marks from submissions s join assignments a on a.id=s.assignment_id where s.id=$1', [id(req.params.id)]);
+  const s = await one('select s.*, a.course_id, a.title, a.max_marks, a.questions from submissions s join assignments a on a.id=s.assignment_id where s.id=$1', [id(req.params.id)]);
   if (!s || (req.user.role === 'student' && s.student_id !== req.user.id)) fail(404, 'Not found');
   await courseFor(req.user, s.course_id, { write });
   if (!(await one('select 1 where sees_seat($1,$2,$3)', [req.user.id, s.course_id, s.student_id]))) fail(404, 'Not found');
@@ -173,8 +193,13 @@ r.get('/submissions/:id/file', async (req, res) => {
 });
 r.post('/submissions/:id/mark', staff, async (req, res) => {
   const s = await submissionFor(req, true);
-  const b = check(z.object({ marks: z.number().min(0).max(s.max_marks, `can be at most ${s.max_marks}`), feedback: z.string().trim().max(4000).default('') }), req.body);
-  await one('update submissions set marks=$2, feedback=$3, marked_by=$4, marked_at=now() where id=$1 returning id', [s.id, b.marks, b.feedback, req.user.id]);
+  const b = check(z.object({ marks: z.number().min(0).max(s.max_marks, `can be at most ${s.max_marks}`).optional(), points: z.array(z.number().min(0)).optional(), feedback: z.string().trim().max(4000).default('') }), req.body);
+  if (s.questions.length && b.points) {
+    if (b.points.length !== s.questions.length) fail(400, 'Give marks for every question.');
+    s.questions.forEach((q, i) => { if (b.points[i] > q.marks) fail(400, `Question ${i + 1} can get at most ${q.marks} marks.`); });
+    b.marks = b.points.reduce((n, x) => n + x, 0);
+  } else { b.points = null; if (b.marks === undefined) fail(400, 'Write the marks.'); }
+  await one('update submissions set marks=$2, feedback=$3, marked_by=$4, marked_at=now(), points=$5 where id=$1 returning id', [s.id, b.marks, b.feedback, req.user.id, b.points && JSON.stringify(b.points)]);
   await log(req.user.id, 'work.mark', s.title);
   publish('work', { to: { user: s.student_id }, by: req.user.id, title: s.title, text: 'was marked', url: `/assignments/${s.assignment_id}`,
     mail: { subject: `Your work was marked: ${s.title}`, lines: ['The marks and the feedback of your instructor are on the assignment page.'], button: ['See my marks', `/assignments/${s.assignment_id}`] } });

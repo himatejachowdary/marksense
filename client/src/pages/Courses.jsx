@@ -13,6 +13,7 @@ import { SectionPicker, SectionSwitch, useSections } from '../sections.jsx';
 import Polls from './Polls.jsx';
 import { ClassList } from './Classes.jsx';
 import { AssignmentList } from './Assignments.jsx';
+import { TopicField, firstTopic } from '../questions.jsx';
 
 export function CourseList() {
   const user = useUser();
@@ -46,7 +47,7 @@ export function CoursePage() {
     {tab === 'polls' && <Polls course={c} />}
     {tab === 'sections' && staff && <Sections course={c} />}
     {tab === 'doubts' && <DoubtList course={c} />}
-    {tab === 'questions' && staff && <Questions course={c} />}
+    {tab === 'questions' && staff && <Questions course={c} reload={s.reload} />}
     {tab === 'assessments' && <Tests course={c} staff={staff} />}
     {tab === 'register' && staff && <Register course={c} />}
   </>; }}</Load>;
@@ -57,7 +58,7 @@ function Materials({ course, staff, reload }) {
   const [adding, setAdding] = useState(false);
   const hit = (m) => `${m.title} ${m.topic ?? ''}`.toLowerCase().includes(search.toLowerCase());
   const groups = [...course.topics.map((t) => ({ ...t, list: course.materials.filter((m) => m.topic_id === t.id && hit(m)) })), { id: 0, name: 'Other', list: course.materials.filter((m) => !m.topic_id && hit(m)) }].filter((g) => g.list.length || (staff && g.id && !search));
-  return <><div className="filters"><input type="search" placeholder="Search materials" aria-label="Search materials" value={search} onChange={(e) => setSearch(e.target.value)} /><span className="grow" />{staff && <><TopicManager course={course} reload={reload} /><button className="btn primary" disabled={!course.topics.length} title={course.topics.length ? '' : 'Add a topic first'} onClick={() => setAdding(true)}>Add material</button></>}</div>
+  return <><div className="filters"><input type="search" placeholder="Search materials" aria-label="Search materials" value={search} onChange={(e) => setSearch(e.target.value)} /><span className="grow" />{staff && <><TopicManager course={course} reload={reload} /><button className="btn primary" onClick={() => setAdding(true)}>Add material</button></>}</div>
     {!groups.length && <Empty>{search ? `Nothing matches “${search}”.` : staff ? 'Start by adding the topics of this course. Materials and questions belong to topics.' : 'Your instructor has not added materials yet.'}</Empty>}
     {groups.map((g) => <section key={g.id} className="group"><h2>{g.name}</h2>{g.list.length ? <ul className="list">{g.list.map((m) => <li key={m.id}><KindIcon kind={m.kind} /><div className="grow"><Link to={`/materials/${m.id}`}>{m.title}</Link><small>{{ note: 'Note', file: m.file_name, link: 'Link' }[m.kind]} · {date(m.created_at)}{staff && ` · read by ${plural(m.readers, 'student')}`}{staff && m.kind === 'file' && !(m.text_length > 200) && ' · no readable text, so AI cannot use it'}</small></div>{!staff && (m.read_pct === 100 ? <span className="pass">✓ Read</span> : m.opened ? <span className="half"><Meter pct={m.read_pct} label={`${m.read_pct}% read`} />{m.read_pct}%</span> : <span className="tag">New</span>)}</li>)}</ul> : <p className="muted">No materials yet.</p>}</section>)}
     {adding && <AddMaterial course={course} onClose={() => setAdding(false)} onDone={() => { setAdding(false); reload(); }} />}</>;
@@ -107,11 +108,12 @@ function Ask({ material }) {
 }
 function AddMaterial({ course, onClose, onDone }) {
   const [kind, setKind] = useState('file');
+  const [topic, setTopic] = useState(firstTopic(course));
   const [run, busy] = useAction();
   const toast = useToast();
   const submit = async (e) => {
     e.preventDefault();
-    const f = new FormData(e.target); f.set('kind', kind);
+    const f = new FormData(e.target); f.set('kind', kind); for (const [k, x] of Object.entries(topic)) f.set(k, x);
     const file = f.get('file');
     if (kind === 'file' && file?.size > 4 * 1024 * 1024) return toast('Files can be at most 4 MB.', true);
     if (await run(() => api(`/courses/${course.id}/materials`, { method: 'POST', body: f }), 'Material added')) onDone();
@@ -119,7 +121,7 @@ function AddMaterial({ course, onClose, onDone }) {
   return <Modal title="Add material" onClose={onClose}><form onSubmit={submit}>
     <div className="seg" role="group" aria-label="Kind">{[['file', 'File'], ['note', 'Note'], ['link', 'Link']].map(([k, l]) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}</div>
     <Field label="Title"><input name="title" required maxLength={200} /></Field>
-    <Field label="Topic"><select name="topic_id">{course.topics.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+    <TopicField topics={course.topics} value={topic} onChange={setTopic} />
     {kind === 'file' && <Field label="File" hint="PDF, TXT or MD, up to 4 MB. Text in the file can be used to generate questions."><input type="file" name="file" accept=".pdf,.txt,.md" required /></Field>}
     {kind === 'note' && <Field label="Text"><textarea name="body" rows={10} required /></Field>}
     {kind === 'link' && <Field label="Address"><input name="url" type="url" placeholder="https://" required /></Field>}

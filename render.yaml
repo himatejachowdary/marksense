@@ -44,5 +44,7 @@ services:
           type: web
           name: codesync-server
           envVarKey: MAIL_FROM
-      # Add later under Environment: AI_BASE_URL, AI_API_KEY, AI_MODEL,
-      # RECAPTCHA_SITE_KEY, RECAPTCHA_SECRET, CONTACT_EMAIL. The app works without each of them.
+      # Real AI questions. The value is typed on Render only, under Environment.
+      - key: GEMINI_API_KEY
+        sync: false
+      # Add later under Environment: RECAPTCHA_SITE_KEY, RECAPTCHA_SECRET, CONTACT_EMAIL. The app works without each of them.

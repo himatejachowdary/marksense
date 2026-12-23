@@ -68,7 +68,7 @@ To use your own PostgreSQL, Firebase project or AI provider, copy `.env.example`
 | Live updates | Firebase Realtime Database | Reaches every open page even with several servers. It carries notes, never data |
 | Sign-in | Firebase Authentication | Keeps the passwords people choose. Our server keeps a hash (bcrypt) only for addresses without a mailbox: the demo accounts and an invented admin address |
 | Email | Brevo's web API | Works on free hosts, which block the usual mail ports |
-| AI | Any OpenAI-style chat API (Groq, Gemini, ...) | Switched by settings, with no code change |
+| AI | Google Gemini, or any other OpenAI-style chat API | One key switches it on. When a model is busy, the next one takes over |
 
 ```
 Browser (React)
@@ -178,7 +178,7 @@ More, by role:
 | For | Features |
 |---|---|
 | Students | Doubts forum for each course, private notes on materials, listen to a note, comparison with the class average per topic, weekly goal, badges, certificates with a public check, report a faulty question |
-| Instructors | Live view of a running test, extra minutes for one student, move the closing time, copy a test, balanced paper picked from the bank, question bank import and export, answers to doubts, list of reported questions |
+| Instructors | Live view of a running test, extra minutes for one student, move the closing time, copy a test, balanced paper picked from the bank, questions written by hand, pasted as a whole paper or drafted by AI, question bank export, answers to doubts, list of reported questions |
 | Admins | Invitations, import of class lists, sign-in reset, 25 to 100% extra time for a student, activity log, erasing personal data |
 | Everyone | Two-step sign-in, recent sign-ins, change password, sign out other devices, calendar file for Google Calendar or Outlook, text size, dark mode, installable on a phone |
 
@@ -210,7 +210,7 @@ An instructor can change the marks of one paper, with a reason. The student's op
 Wrong address (404), a page for another role (403), a mistake in the page (500), no connection, an account that was switched off, and a password link that is too old each have a page that says what to do next.
 
 ### Live updates
-Each open page listens to one line in Firebase Realtime Database. While its two keys are not set, the page listens to our own server instead (server-sent events), with the same notes. A message says only that something changed; the page then asks the normal API, so every access rule still applies and no mark travels through it. It is sent only to people of that course and section. Without Firebase the server sends the same messages itself (`GET /api/live`, server-sent events), and where neither is possible pages look again every 20 seconds.
+Each open page listens to one line in Firebase Realtime Database. While its two keys are not set, the page listens to our own server instead (server-sent events), with the same notes. A message says only that something changed; the page then asks the normal API, so every access rule still applies and no mark travels through it. It is sent only to people of that course and section. When an admin changes a department, section, subject or person, every open page looks again, and somebody who was just given a course is told by name. Without Firebase the server sends the same messages itself (`GET /api/live`, server-sent events), and where neither is possible pages look again every 20 seconds.
 
 The Realtime Database holds only the last note for each person, which the next one overwrites. The data itself is in Firestore.
 
@@ -231,7 +231,8 @@ Also: search across everything (Ctrl K), dark mode, source check for AI question
 | Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and these have sections such as Alpha, Beta and Gamma. One main admin sees everything; a head of department manages only their own |
 | Who teaches what | An instructor is chosen for each subject **and** section, and sees only those students. Tests, assignments, polls and announcements go to one section, several or the whole course |
 | Classes and attendance | A timetable with a register for each class. Everyone starts as present, so only the exceptions are marked |
-| Assignments | Hand in text or a file, then mark one after the other with feedback |
+| Assignments | Questions with their own marks and a marking guide only teachers see, written by hand or drafted by AI. Students answer each question or hand in a file, and the marks per question add up |
+| Question papers | Paste a paper typed in Word: numbered questions, options A to D, and the answers after each question or as a key at the end. It is checked line by line before anything is saved |
 | Polls | A quick question to the class, with the count updating live |
 | Watch list | Students with a low average, low attendance or missed work, always with the reason |
 | Person page | One page with a student's courses, tests, attendance, assignments and study days |
@@ -257,11 +258,13 @@ The policies were written for this demonstration and are not legal advice.
 
 ## AI integration
 
-1. The instructor picks a topic, difficulty and number of questions, and if they like, a material. Text is extracted from PDFs on upload.
+1. The instructor picks a topic, difficulty and number of questions, and what to write from: a material of the course, a manual from their computer (PDF or text), pasted text, or the topic name alone.
 2. The server asks the model for JSON: question, four options, the answer, an explanation and the exact source sentence.
 3. Each draft is checked. Incomplete drafts, repeated options and questions already in the bank are dropped. The options are shuffled, because models prefer certain positions for the right answer.
 4. The quoted sentence is searched for in the material. If it is not there, the instructor sees a red warning.
-5. Drafts wait for review.
+5. Drafts wait for review. In the test editor an approved draft goes straight into the test.
+
+For assignments the model writes open questions with marks and a marking guide. They land in the form, where the instructor changes them before anything is saved.
 
 If the AI service is down or over its free limit, a simple rule-based drafter builds questions from definitions in the notes. It is **not** AI, and the interface labels its drafts "offline drafter". Material text is passed to the model as data with an instruction to ignore commands inside it, and a person always reviews the outcome.
 

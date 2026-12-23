@@ -14,11 +14,14 @@ const ToastCtx = createContext(() => {});
 export const useToast = () => useContext(ToastCtx);
 export function ToastHost({ children }) {
   const [t, set] = useState(null);
+  const area = useRef();
+  // An open dialog covers everything else. As a popover the message goes on top of it.
+  useEffect(() => { const el = area.current; if (el.matches(':popover-open')) el.hidePopover(); if (t) el.showPopover(); }, [t]);
   // Either a text, or { text, label, act } for a message with a button.
   const show = useCallback((message, bad = false) => set({ ...(message?.text ? message : { text: message }), bad, key: Math.random() }), []);
   useEffect(() => { if (!t) return; const x = setTimeout(() => set(null), t.label ? 10_000 : t.bad ? 7000 : 3500); return () => clearTimeout(x); }, [t]);
   return <ToastCtx.Provider value={show}>{children}
-    <div className="toast-area" role="status" aria-live="polite">{t && <div key={t.key} className={`toast ${t.bad ? 'bad' : ''}`}><span>{t.text}</span>{t.label && <button className="toast-act" onClick={() => { t.act(); set(null); }}>{t.label}</button>}<button onClick={() => set(null)} aria-label="Dismiss message">×</button></div>}</div>
+    <div className="toast-area" ref={area} popover="manual" role="status" aria-live="polite">{t && <div key={t.key} className={`toast ${t.bad ? 'bad' : ''}`}><span>{t.text}</span>{t.label && <button className="toast-act" onClick={() => { t.act(); set(null); }}>{t.label}</button>}<button onClick={() => set(null)} aria-label="Dismiss message">×</button></div>}</div>
   </ToastCtx.Provider>;
 }
 /** Wraps an action: blocks double clicks, reports the outcome. */
@@ -28,7 +31,7 @@ export function useAction() {
   const run = async (fn, done) => {
     if (busy) return;
     setBusy(true);
-    try { const r = await fn(); if (done) toast(typeof done === 'function' ? done(r) : done); return r ?? true; }
+    try { const r = await fn(), text = typeof done === 'function' ? done(r) : done; if (text) toast(text); return r ?? true; }
     catch (e) { toast(e.message, true); }
     finally { setBusy(false); }
   };

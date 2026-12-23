@@ -88,9 +88,9 @@ export const SITTERS = (uid) => `(select count(*)::int from enrollments e where 
  * Course progress as one percentage: how far each material was read, and each test that has opened, handed in or not.
  * Every item weighs the same. For staff it is the average over the students they see.
  */
-export const PROGRESS = (uid) => `(select round((coalesce(sum(p.done),0)::numeric) / nullif(sum(p.items),0))::int from (
+export const PROGRESS = (uid, all = 'false') => `(select round((coalesce(sum(p.done),0)::numeric) / nullif(sum(p.items),0))::int from (
   select coalesce((select sum(v.pct) from material_views v join materials m on m.id=v.material_id where m.course_id=c.id and v.student_id=e.student_id),0)
       + 100 * (select count(distinct t.assessment_id) from attempts t join assessments a on a.id=t.assessment_id where a.course_id=c.id and t.student_id=e.student_id and t.submitted_at is not null and not t.voided and test_for(a.id, e.batch_id)) as done,
     (select count(*) from materials m where m.course_id=c.id) + (select count(*) from assessment_state s where s.course_id=c.id and s.phase in ('open','closed') and test_for(s.id, e.batch_id)) as items
-  from enrollments e where e.course_id=c.id and sees_seat($${uid}, c.id, e.student_id)) p)`;
+  from enrollments e where e.course_id=c.id and (${all} or sees_seat($${uid}, c.id, e.student_id))) p)`;
 export const studentBasics = (sid) => one("select id, name, roll_no, email from users where id=$1 and role='student'", [sid]);

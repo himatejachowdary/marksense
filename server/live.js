@@ -27,7 +27,7 @@ export function openStream(req, res) {
 }
 
 /**
- * kind: result, test, news, material, class, work, poll, clock, paper, progress or refresh. Anything with a title shows a message on the page.
+ * kind: result, test, news, material, class, work, poll, clock, paper, progress, you, college or refresh. Anything with a title shows a message on the page.
  * batches: only for these sections of the course.
  * to:   'all' (students and staff of the course), 'staff', or { user: id }. Without a course it reaches everyone signed in.
  * mail: also email the students it is for: { subject, lines, button }.
@@ -61,6 +61,14 @@ export function progress(assessmentId, course) {
   last.set(assessmentId, setTimeout(() => { last.delete(assessmentId); publish('progress', { course, to: 'staff' }); }, 2000).unref());
 }
 
+/** Different words for each person, all at once: [{ id, title, text, url }]. "you" also renews the name, section and department in the menu. */
+async function tellEach(list) {
+  if (!list.length) return;
+  const by = new Map(list.map((x) => [x.id, { kind: 'you', title: x.title, text: x.text, url: x.url }]));
+  for (const p of pages) if (by.has(p.user)) p.res.write(`data: ${JSON.stringify(by.get(p.user))}\n\n`);
+  if (signalReady()) await signal((await many('select id, token_version from users where active and id = any($1::int[])', [[...by.keys()]])).map((u) => [u, by.get(u.id)]));
+}
+
 /** Tells every open page of one person that this session is over: account switched off, password changed elsewhere.
  * `u` is the row from before the change, because the address of the live line changes with it. */
 export function sendAway(u) {
@@ -70,13 +78,24 @@ export function sendAway(u) {
   }, 1000).unref(); // the page that asked for it first stores its new session
 }
 
-/** After any change made by staff, the pages of that course look again. Student changes that others can see do the same. */
+/**
+ * After any change made by staff, the pages it concerns look again. Student changes that others can see do the same.
+ * What an admin changes can touch anybody, also people who just lost a course, so that goes to everyone.
+ */
 export function afterChange(req, res, next) {
-  if (req.method !== 'GET') res.on('finish', () => {
-    if (res.statusCode >= 400 || !req.user || /\/(ask|note|progress|practice)/.test(req.path)) return;
-    if (req.path.startsWith('/admin')) { publish('refresh'); tellSeats().catch((e) => console.error('email:', e.message)); }
-    else if (req.user.seenCourse && (req.user.role !== 'student' || /^\/doubt|\/doubts/.test(req.path))) publish('refresh', { course: req.user.seenCourse });
-  });
+  if (req.method === 'GET') return next();
+  const fine = () => res.statusCode < 400 && req.user && !/\/(ask|note|progress|practice|draft)/.test(req.path);
+  const college = () => req.path.startsWith('/admin') || (req.user.role === 'admin' && req.user.seenCourse);
+  // The data has changed already when the answer is written. The notes go out then, not after the copy in Firestore is ready.
+  const end = res.end;
+  res.end = (...a) => {
+    if (fine()) {
+      if (college()) publish('college');
+      else if (req.user.seenCourse && (req.user.role !== 'student' || /^\/doubt|\/doubts/.test(req.path))) publish('refresh', { course: req.user.seenCourse });
+    }
+    return end.apply(res, a);
+  };
+  res.on('finish', () => { if (fine() && college()) tellSeats().then(tellEach).catch((e) => console.error('new classes:', e.message)); });
   next();
 }
 

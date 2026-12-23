@@ -1,7 +1,5 @@
 import { Router } from 'express';
-import multer from 'multer';
 import { z } from 'zod';
-import { extractText, getDocumentProxy } from 'unpdf';
 import { many, one, log } from '../db.js';
 import { allow } from '../auth.js';
 import { BatchIds, check, courseFor, fail, id, targets, text } from '../http.js';
@@ -9,23 +7,26 @@ import { askMaterial } from '../ai.js';
 import { PROGRESS } from '../analytics.js';
 import { publish } from '../live.js';
 import { toBin } from '../bin.js';
+import { readUpload, upload } from '../upload.js';
+import { topicIn } from './questions.js';
 
 const r = Router();
 const staff = allow('admin', 'instructor');
 
 r.get('/courses', async (req, res) => {
-  const q = check(z.object({ search: z.string().trim().max(100).default(''), archived: z.enum(['', 'yes']).default(''), department: z.string().max(12).default('') }), req.query);
+  const q = check(z.object({ search: z.string().trim().max(100).default(''), archived: z.enum(['', 'yes']).default(''), brief: z.enum(['', 'yes']).default(''), department: z.string().max(12).default('') }), req.query);
+  // `brief` is for lists to choose from: names and sections, without the counting. w.whole spares people who see everything the check of every student.
   res.json(await many(
-    `select c.id, c.code, c.title, c.description, c.archived, c.instructor_id, c.department_id, d.code as department_code, d.name as department, teachers_of($2, c.id) as instructor_name, whole_course($2, c.id) as whole,
-       (select count(*)::int from enrollments e where e.course_id=c.id and ($1 = 'student' or sees_seat($2, c.id, e.student_id))) as students,
-       coalesce((select json_agg(json_build_object('id', b.id, 'name', b.name, 'students', (select count(*)::int from enrollments n where n.batch_id=b.id)) order by b.name, b.id) from batches b where b.course_id=c.id and sees_batch($2, c.id, b.id)), '[]') as batches,
+    `select c.id, c.code, c.title, c.description, c.archived, c.instructor_id, c.department_id, d.code as department_code, d.name as department, teachers_of($2, c.id) as instructor_name, w.whole,
+       coalesce((select json_agg(json_build_object('id', b.id, 'name', b.name, 'students', (select count(*)::int from enrollments n where n.batch_id=b.id)) order by b.name, b.id) from batches b where b.course_id=c.id and (w.whole or sees_batch($2, c.id, b.id))), '[]') as batches${q.brief ? '' : `,
+       (select count(*)::int from enrollments e where e.course_id=c.id and ($1 = 'student' or w.whole or sees_seat($2, c.id, e.student_id))) as students,
        (select count(*)::int from materials m where m.course_id=c.id) as materials,
-       (select count(*)::int from assessment_state s where s.course_id=c.id and s.phase='open' and sees_test($2, s.id)) as open_assessments,
-       ${PROGRESS(2)} as progress,
-       (select round(avg(t.pct)::numeric,1)::float8 from attempts t join assessment_state s on s.id=t.assessment_id where s.course_id=c.id and t.counts and t.submitted_at is not null and sees_seat($2, c.id, t.student_id) and ($1 <> 'student' or s.released)) as average,
-       case when $1 <> 'student' then (select count(*)::int from questions q where q.course_id=c.id and q.status='pending') end as pending_questions
-     from courses c left join departments d on d.id=c.department_id
-     where sees_course($2, c.id) and ($5='' or c.department_id::text=$5) and c.archived = ($4='yes')
+       (select count(*)::int from assessment_state s where s.course_id=c.id and s.phase='open' and (w.whole or sees_test($2, s.id))) as open_assessments,
+       ${PROGRESS(2, 'w.whole')} as progress,
+       (select round(avg(t.pct)::numeric,1)::float8 from attempts t join assessment_state s on s.id=t.assessment_id where s.course_id=c.id and t.counts and t.submitted_at is not null and (w.whole or sees_seat($2, c.id, t.student_id)) and ($1 <> 'student' or s.released)) as average,
+       case when $1 <> 'student' then (select count(*)::int from questions q where q.course_id=c.id and q.status='pending') end as pending_questions`}
+     from courses c left join departments d on d.id=c.department_id cross join lateral (select whole_course($2, c.id) as whole offset 0) w
+     where $1::text is not null and sees_course($2, c.id) and ($5='' or c.department_id::text=$5) and c.archived = ($4='yes')
        and ($3='' or c.title ilike '%'||$3||'%' or c.code ilike '%'||$3||'%' or teachers_of($2, c.id) ilike '%'||$3||'%')
      order by c.code`, [req.user.role, req.user.id, q.search, req.user.role === 'student' ? '' : q.archived, q.department]));
 });
@@ -69,41 +70,21 @@ r.delete('/topics/:id', staff, async (req, res) => {
 });
 
 // ---- materials ----
-export const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024, files: 1 } });
-const TYPES = { pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain' };
-
-/** Checks the real content, not only the extension, and pulls out text the AI can read. */
-export async function readUpload(file) {
-  const name = Buffer.from(file.originalname, 'latin1').toString('utf8').slice(-200);
-  const ext = name.split('.').pop().toLowerCase();
-  if (!TYPES[ext]) fail(400, 'Upload a PDF, TXT or MD file.');
-  let body;
-  if (ext === 'pdf') {
-    if (file.buffer.subarray(0, 5).toString() !== '%PDF-') fail(400, 'This file is not a real PDF.');
-    try {
-      const pdf = await getDocumentProxy(new Uint8Array(file.buffer));
-      body = (await extractText(pdf, { mergePages: true })).text;
-    } catch { fail(400, 'This PDF could not be read. It may be damaged or password protected.'); }
-  } else {
-    body = file.buffer.toString('utf8');
-  }
-  return { name, mime: TYPES[ext], body: body.replaceAll('\0', '').slice(0, 200_000) };
-}
-
 r.post('/courses/:id/materials', staff, upload.single('file'), async (req, res) => {
   const c = await courseFor(req.user, req.params.id, { write: true });
   const b = check(z.object({
-    title: text(200), kind: z.enum(['note', 'file', 'link']), topic_id: z.coerce.number().int().positive('choose a topic'),
+    title: text(200), kind: z.enum(['note', 'file', 'link']), topic_id: z.coerce.number().int().positive('choose a topic').optional(), topic: z.string().trim().max(100).optional(),
     body: z.string().max(100_000).optional(), url: z.string().max(1000).optional(),
   }), req.body);
-  if (!(await one('select 1 from topics where id=$1 and course_id=$2', [b.topic_id, c.id]))) fail(400, 'Choose a topic from this course.');
+  if (b.topic_id) await topicIn(c.id, b); else if (!b.topic) fail(400, 'Choose a topic, or write a new one.');
   let f = {};
   if (b.kind === 'note' && !b.body?.trim()) fail(400, 'Write something in the note.');
   if (b.kind === 'link' && !/^https?:\/\/\S+$/i.test(b.url ?? '')) fail(400, 'Enter a full link starting with https://');
   if (b.kind === 'file') { if (!req.file) fail(400, 'Choose a file to upload.'); f = await readUpload(req.file); }
+  const t = await topicIn(c.id, b); // a new topic is made only when everything else is right
   const m = await one(
     `insert into materials (course_id,topic_id,title,kind,body,url,file_name,mime,file_data) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id, title`,
-    [c.id, b.topic_id, b.title, b.kind, b.kind === 'note' ? b.body : f.body ?? null, b.kind === 'link' ? b.url : null, f.name ?? null, f.mime ?? null, f.mime ? req.file.buffer : null]);
+    [c.id, t.id, b.title, b.kind, b.kind === 'note' ? b.body : f.body ?? null, b.kind === 'link' ? b.url : null, f.name ?? null, f.mime ?? null, f.mime ? req.file.buffer : null]);
   await log(req.user.id, 'material.add', `${c.code}: ${m.title}`);
   publish('material', { course: c.id, by: req.user.id, title: m.title, text: `is new in ${c.title}`, url: `/materials/${m.id}` });
   res.status(201).json({ ...m, text_length: f.body?.trim().length });

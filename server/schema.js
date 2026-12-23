@@ -530,6 +530,9 @@ alter table enrollments add column if not exists told boolean not null default t
 alter table enrollments alter column told set default false;
 alter table attempts add column if not exists score_was double precision; -- the marks before an instructor changed them
 alter table attempts add column if not exists marks_note text;
+alter table assignments add column if not exists questions jsonb not null default '[]'; -- [{ text, marks, guide }]; empty for one free task
+alter table submissions add column if not exists answers jsonb not null default '[]'; -- one text for each question
+alter table submissions add column if not exists points jsonb; -- marks for each question
 do $f$ begin
   if not exists (select 1 from information_schema.columns where table_name='batches' and column_name='told_to' and table_schema=current_schema()) then
     alter table batches add column told_to int; alter table courses add column told_to int;

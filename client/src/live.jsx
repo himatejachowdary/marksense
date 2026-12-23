@@ -14,7 +14,7 @@ export function LiveUpdates({ quiet }) {
   const go = useNavigate();
   const now = useRef({}); now.current = { quiet, toast, go };
   useEffect(() => {
-    let line, again, sleep, missed = false;
+    let line, again, sleep, missed = false, far = false;
     const tell = (m) => window.dispatchEvent(new CustomEvent('live', { detail: m }));
     const hear = (m) => {
       // This session may be over. The server decides: if it still knows this device, the line only has a new address.
@@ -24,20 +24,20 @@ export function LiveUpdates({ quiet }) {
       if (m.title && m.kind !== 'paper' && !hush) say({ text: <><b>{m.title}</b> {m.text}</>, label: m.url && 'Open', act: () => to(m.url) });
     };
     const later = () => { clearTimeout(again); again = setTimeout(() => { if (!document.hidden) { tell({ kind: 'refresh' }); open(); } }, 20_000); };
-    // Firebase first repeats the last note, which this page may know already; `last` tells old from new.
-    const viaFirebase = (url) => {
-      let last = null;
-      const got = (e) => { const { path, data } = JSON.parse(e.data) ?? {}; if (path !== '/') return; const first = last === null; if (data?.at > (last ?? 0)) { last = data.at; if (!first) hear(data); } last ??= 0; if (first && missed) tell({ kind: 'refresh' }); missed = false; };
+    // Firebase first repeats the last note, which this page may know already. Its time, from the clock of the server, tells old from new.
+    const viaFirebase = (url, last) => {
+      const got = (e) => { const { path, data } = JSON.parse(e.data) ?? {}; if (path === '/' && data?.at > last) { last = data.at; hear(data); } };
       line = new EventSource(url); line.addEventListener('put', got);
       line.addEventListener('cancel', () => { line.close(); later(); });
-      line.onerror = () => { missed = true; if (line.readyState === 2) later(); };
+      line.onerror = () => { if (line.readyState === 2) later(); };
     };
     const open = async () => {
       line?.close(); line = { readyState: 0, close: () => { gone = true; } };
       let gone = false;
-      const { url } = await api('/live/line').catch(() => ({}));
+      const { url, now: at } = await api('/live/line').catch(() => ({}));
       if (gone) return;
-      if (url) return viaFirebase(url);
+      far = Boolean(url);
+      if (url) return viaFirebase(url, at);
       let own = '/api/live';
       if (apart) try { own = await liveLine(); } catch { line = { readyState: 2, close: () => {} }; return later(); }
       if (gone) return;
@@ -47,8 +47,9 @@ export function LiveUpdates({ quiet }) {
       // The ticket in the address works for a minute only, so there each new try needs a new line.
       line.onerror = () => { missed = true; if (apart) line.close(); if (line.readyState === 2) later(); };
     };
-    // A tab in the background gives its line back after a minute, because browsers allow only a few per site.
-    const seen = () => { clearTimeout(sleep); if (document.hidden) sleep = setTimeout(() => { missed = true; line.close(); line = { readyState: 2, close: () => {} }; }, 60_000); else if (line.readyState === 2) open(); };
+    // A tab in the background keeps itself up to date for a while, then gives its line back: browsers allow only a few to our own server.
+    // Coming back to it, the page looks again at once and does not wait for the new line.
+    const seen = () => { clearTimeout(sleep); if (document.hidden) sleep = setTimeout(() => { missed = true; line.close(); line = { readyState: 2, close: () => {} }; }, far ? 20 * 60_000 : 60_000); else if (line.readyState === 2) { tell({ kind: 'refresh' }); open(); } };
     open(); document.addEventListener('visibilitychange', seen);
     return () => { line.close(); clearTimeout(again); clearTimeout(sleep); document.removeEventListener('visibilitychange', seen); };
   }, []);

@@ -43,18 +43,21 @@ export const tellPerson = (u, letter) => sendAll([u], letter);
 /** After an admin changed something: who is new in a course, and which instructor has a new class? Each is told once. */
 export async function tellSeats() {
   const seats = await many(`with fresh as (update enrollments set told=true where not told returning course_id, student_id, batch_id)
-    select u.id, u.email, u.code_email, u.demo, u.shared, json_agg(c.title || ' (' || c.code || ')' || coalesce(', section ' || b.name, '') || coalesce(', with ' || teachers_of(u.id, c.id), '') order by c.title) as classes
+    select u.id, u.email, u.code_email, u.demo, u.shared, not u.demo and not u.shared and not u.mail_off and coalesce(u.invited_at < now() - interval '2 minutes', true) as mail, json_agg(c.title || ' (' || c.code || ')' || coalesce(', section ' || b.name, '') || coalesce(', with ' || teachers_of(u.id, c.id), '') order by c.title) as classes
     from fresh f join users u on u.id=f.student_id join courses c on c.id=f.course_id left join batches b on b.id=f.batch_id
-    where u.active and not u.demo and not u.shared and not u.mail_off and coalesce(u.invited_at < now() - interval '2 minutes', true) group by u.id`);
+    where u.active group by u.id`);
   const desks = await many(`with a as (update batches set told_to=instructor_id where instructor_id is distinct from told_to returning course_id, instructor_id, name), b as (update courses set told_to=instructor_id where instructor_id is distinct from told_to returning id, instructor_id),
       fresh as (select course_id, instructor_id, name from a union all select id, instructor_id, null from b)
-    select u.id, u.email, u.code_email, u.demo, u.shared, json_agg(c.title || ' (' || c.code || ')' || coalesce(', section ' || f.name, '') order by c.title) as classes
+    select u.id, u.email, u.code_email, u.demo, u.shared, not u.demo and not u.shared and not u.mail_off and coalesce(u.invited_at < now() - interval '2 minutes', true) as mail, json_agg(c.title || ' (' || c.code || ')' || coalesce(', section ' || f.name, '') order by c.title) as classes
     from fresh f join users u on u.id=f.instructor_id join courses c on c.id=f.course_id
-    where u.active and not u.demo and not u.shared and not u.mail_off and coalesce(u.invited_at < now() - interval '2 minutes', true) group by u.id`);
+    where u.active group by u.id`);
+  const notes = [];
   for (const [list, text] of [[seats, 'You were added to'], [desks, 'You now teach']]) for (const u of list) {
     const n = u.classes.length;
-    await sendAll([u], { subject: n === 1 ? `${text} ${u.classes[0].split(' (')[0]}` : `${text} ${n} classes`, lines: [u.classes.join('\n'), 'Materials, classes and tests are waiting on your start page.'], button: ['Open Marksense', '/courses'], optional: true });
+    notes.push({ id: u.id, title: n === 1 ? u.classes[0].split(' (')[0] : `${n} courses`, text: text === 'You now teach' ? 'you teach this now' : 'you were added', url: '/courses' });
+    if (u.mail) sendAll([u], { subject: n === 1 ? `${text} ${u.classes[0].split(' (')[0]}` : `${text} ${n} classes`, lines: [u.classes.join('\n'), 'Materials, classes and tests are waiting on your start page.'], button: ['Open Marksense', '/courses'], optional: true });
   }
+  return notes;
 }
 export const classesOf = async (uid) => (await many(`select c.title || ' (' || c.code || ')' || coalesce(', section ' || b.name, '') as t from enrollments e join courses c on c.id=e.course_id left join batches b on b.id=e.batch_id where e.student_id=$1
   union all select c.title || ' (' || c.code || ')' from courses c where c.instructor_id=$1`, [uid])).map((x) => x.t);

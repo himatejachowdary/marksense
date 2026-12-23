@@ -95,8 +95,8 @@ function App() {
   useEffect(() => {
     load();
     const ended = (e) => { forget(); setOff(e.detail === 'inactive'); setUser(null); };
-    // An admin changed this person's name, role or section: the menus follow.
-    const changed = (e) => { if (e.detail.kind === 'you') api('/auth/me').then(setUser, () => {}); };
+    // An admin changed this person's name, role or section, or the name of the department: the menus follow.
+    const changed = (e) => { if (['you', 'college'].includes(e.detail.kind)) api('/auth/me').then(setUser, () => {}); };
     window.addEventListener('live', changed);
     window.addEventListener('session-ended', ended);
     return () => { window.removeEventListener('session-ended', ended); window.removeEventListener('live', changed); };

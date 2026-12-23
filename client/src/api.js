@@ -19,11 +19,22 @@ export async function api(path, { method = 'GET', body, headers } = {}) {
     throw Object.assign(new Error('Cannot reach the server. Check your connection and try again.'), { offline: true });
   }
   const data = await res.json().catch(() => null);
+  if (method !== 'GET') epoch++;
   if (!res.ok) {
     if (res.status === 401 && path !== '/auth/me' && path !== '/auth/login') window.dispatchEvent(new CustomEvent('session-ended', { detail: data?.need }));
     throw Object.assign(new Error(data?.error || 'The server did not answer properly. Please try again.'), { status: res.status, need: data?.need });
   }
   return data;
+}
+// Several parts of a page often ask for the same thing in the same moment. They share one request, but never one that
+// began before the last change: every change and every live message begins a new epoch.
+let epoch = 0;
+const flying = new Map();
+window.addEventListener('live', () => { epoch++; });
+function shared(path) {
+  const key = `${epoch} ${path}`;
+  if (!flying.has(key)) flying.set(key, api(path).finally(() => flying.delete(key)));
+  return flying.get(key);
 }
 /** The live line of our own server, for a website at another address. */
 export const liveLine = async () => `${AWAY}/api/live?ticket=${(await api('/ticket', { method: 'POST', body: { path: '/api/live' } })).ticket}`;
@@ -48,19 +59,18 @@ export function useLoad(path, { live = true, progress = false } = {}) {
   const reload = useCallback(async () => {
     const mine = ++latest.current;
     set((s) => ({ ...s, loading: true }));
-    try { const data = await api(path); if (mine === latest.current) set({ data, error: null, loading: false }); }
+    try { const data = await shared(path); if (mine === latest.current) set({ data, error: null, loading: false }); }
     catch (error) { if (mine === latest.current) set((s) => (s.data && !(error.status < 500) ? { ...s, loading: false } : { data: null, error, loading: false })); }
   }, [path]);
   useEffect(() => { reload(); return () => { latest.current++; }; }, [reload]);
   useEffect(() => {
     if (!live) return;
-    let timer = null, stale = false;
-    // A short random wait: a whole class should not ask for its results in the same millisecond.
-    const soon = () => { timer ??= setTimeout(() => { timer = null; if (document.hidden) stale = true; else reload(); }, 250 + Math.random() * 500); };
+    let timer = null;
+    // A short random wait: a whole class should not ask for its results in the same millisecond. Pages nobody looks at come last.
+    const soon = () => { timer ??= setTimeout(() => { timer = null; reload(); }, document.hidden ? 500 + Math.random() * 1500 : 30 + Math.random() * 170); };
     const heard = (e) => { if (e.detail.kind !== 'progress' || progress) soon(); };
-    const back = () => { if (stale && !document.hidden) { stale = false; reload(); } };
-    window.addEventListener('live', heard); document.addEventListener('visibilitychange', back);
-    return () => { clearTimeout(timer); window.removeEventListener('live', heard); document.removeEventListener('visibilitychange', back); };
+    window.addEventListener('live', heard);
+    return () => { clearTimeout(timer); window.removeEventListener('live', heard); };
   }, [reload, live, progress]);
   return { ...state, reload };
 }

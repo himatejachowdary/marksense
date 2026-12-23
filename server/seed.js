@@ -160,6 +160,9 @@ export async function seedDemo(c) {
     }
     await seedClassroom({ insert, course: { ...course, from: k.from }, ci, topics, batches, class_ });
   }
+  // Nobody has to be told about the sample classes.
+  await c.query('update enrollments set told=true');
+  await c.query('update batches set told_to=instructor_id'); await c.query('update courses set told_to=instructor_id');
 
   // Grade everything with the production rules (see grading.js).
   await c.query(`update answers an set is_correct = (an.chosen is not distinct from q.correct),

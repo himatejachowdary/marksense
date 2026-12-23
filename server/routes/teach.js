@@ -7,7 +7,8 @@ import { sweepExpired } from '../grading.js';
 import { parseTable, toCsv } from '../csv.js';
 import { publish } from '../live.js';
 import { assessmentFor, seatFor } from './assessments.js';
-import { QuestionIn } from './questions.js';
+import { QuestionIn, topicIn } from './questions.js';
+import { parsePaper } from '../paper.js';
 
 // Tools around a test: watching it live, giving extra time, copying it, moving questions in and out.
 const r = Router();
@@ -73,29 +74,42 @@ r.get('/courses/:id/questions.csv', staff, async (req, res) => {
 });
 r.post('/courses/:id/questions/import', staff, async (req, res) => {
   const c = await courseFor(req.user, req.params.id, { write: true });
-  const { text, dry_run } = check(z.object({ text: z.string().min(1, 'Paste at least one row.').max(300_000), dry_run: z.boolean().default(false) }), req.body);
-  const { names, rows } = parseTable(text);
-  for (const n of COLS.slice(0, 7)) if (!names.includes(n)) fail(400, `The first row must name the columns. "${n}" is missing.`);
-  if (!rows.length) fail(400, 'There are no rows under the column names.');
+  const b = check(z.object({ text: z.string().min(1, 'Paste at least one question.').max(300_000), dry_run: z.boolean().default(false),
+    topic: z.string().trim().max(100).default(''), difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'), pool: z.enum(['exam', 'practice']).default('exam') }), req.body);
+  // Either rows from a spreadsheet with column names, or a question paper as people type it.
+  const { text, dry_run } = b, table = parseTable(text);
+  let rows = table.rows;
+  if (table.names.length > 2 && table.names.includes('question')) {
+    for (const n of COLS.slice(1, 7)) if (!table.names.includes(n)) fail(400, `The first row must name the columns. "${n}" is missing.`);
+    if (!rows.length) fail(400, 'There are no rows under the column names.');
+  } else {
+    rows = parsePaper(text).map((q) => ({ ...q, question: q.text, a: q.options[0], b: q.options[1], c: q.options[2], d: q.options[3], short: q.options.length < 4, answer: 'ABCD'[q.correct] ?? '' }));
+    if (!rows.length) fail(400, 'No question was found in this text.');
+  }
   if (rows.length > 300) fail(400, 'Import at most 300 questions at a time.');
   const topics = await many('select id, name from topics where course_id=$1', [c.id]);
   const seen = new Set((await many('select lower(text) as t from questions where course_id=$1', [c.id])).map((x) => x.t));
   const problems = [], good = [];
   for (const row of rows) {
     const bad = (message) => problems.push({ line: row.line, message });
-    const topic = topics.find((t) => t.name.toLowerCase() === row.topic.toLowerCase());
-    if (!topic) { bad(`there is no topic "${row.topic}" in this course`); continue; }
-    const p = QuestionIn.safeParse({ topic_id: topic.id, text: row.question, options: [row.a, row.b, row.c, row.d], correct: row.answer ? 'ABCD'.indexOf(row.answer.toUpperCase()) : -1, explanation: row.explanation ?? '', difficulty: (row.difficulty || 'medium').toLowerCase(), pool: /^practice$/i.test(row.use ?? '') ? 'practice' : 'exam' });
-    if (!p.success) { const i = p.error.issues[0]; bad(i.path[0] === 'correct' ? 'the answer must be A, B, C or D' : `${i.path[0]}: ${i.message}`); continue; }
+    const name = (row.topic || b.topic).slice(0, 100);
+    if (!name) { bad('choose a topic for the questions that do not name one'); continue; }
+    if (row.short) { bad('needs four options, A to D'); continue; }
+    let topic = topics.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (!topic) topics.push(topic = { id: undefined, name });
+    const p = QuestionIn.safeParse({ topic_id: topic.id, topic: topic.name, text: row.question, options: [row.a, row.b, row.c, row.d], correct: row.answer ? 'ABCD'.indexOf(row.answer.toUpperCase()) : -1, explanation: row.explanation ?? '', difficulty: (row.difficulty || b.difficulty).toLowerCase(), pool: row.use ? (/^practice$/i.test(row.use) ? 'practice' : 'exam') : b.pool });
+    if (!p.success) { const i = p.error.issues[0]; bad(i.path[0] === 'correct' ? 'the answer must be A, B, C or D. Add a line such as "Answer: B"' : `${i.path[0]}: ${i.message}`); continue; }
     if (seen.has(p.data.text.toLowerCase())) { bad('this question is already in the bank'); continue; }
     seen.add(p.data.text.toLowerCase()); good.push(p.data);
   }
-  if (problems.length || dry_run) return res.json({ added: 0, ready: problems.length ? 0 : good.length, problems: problems.slice(0, 50) });
-  await many(`insert into questions (course_id,topic_id,text,options,correct,explanation,difficulty,pool,created_by)
+  const made = topics.filter((x) => !x.id && good.some((q) => q.topic === x.name)).map((x) => x.name);
+  if (problems.length || dry_run) return res.json({ added: 0, ready: problems.length ? 0 : good.length, problems: problems.slice(0, 50), new_topics: made, preview: good.slice(0, 300) });
+  for (const name of made) { const t = await topicIn(c.id, { topic: name }); for (const q of good) if (q.topic === name) q.topic_id = t.id; }
+  const rowsIn = await many(`insert into questions (course_id,topic_id,text,options,correct,explanation,difficulty,pool,created_by)
     select $1, d.topic_id, d.text, d.options, d.correct, d.explanation, d.difficulty, d.pool, $2
     from jsonb_to_recordset($3::jsonb) as d(topic_id int, text text, options jsonb, correct int, explanation text, difficulty text, pool text) returning id`, [c.id, req.user.id, JSON.stringify(good)]);
   await log(req.user.id, 'question.import', `${c.code}: ${good.length} questions`);
-  res.status(201).json({ added: good.length, ready: 0, problems: [] });
+  res.status(201).json({ added: good.length, ready: 0, problems: [], ids: rowsIn.map((x) => x.id) });
 });
 
 // ---- questions that students think are wrong ----

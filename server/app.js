@@ -50,12 +50,12 @@ if (store.storeOn()) app.use('/api', (req, res, next) => {
 app.get('/api/health', async (_req, res) => {
   await one('select 1');
   if (store.state().stale) fail(503, 'Another server has taken over.');
-  res.json({ ok: true, data: store.storeOn() ? 'firestore' : 'postgresql', ...(store.state().error && { not_saved: true }), ai: aiReady() ? aiLabel() : 'not configured' });
+  res.json({ ok: true, data: store.storeOn() ? 'firestore' : 'postgresql', ...(store.state().error && { not_saved: true }), ...(process.env.RENDER_GIT_COMMIT && { version: process.env.RENDER_GIT_COMMIT.slice(0, 7) }), ai: aiReady() ? aiLabel() : 'not configured' });
 });
 app.use('/api', accounts.open);
 app.use('/api', publicRoutes);
 app.use('/api', requireUser);
-app.get('/api/live/line', (req, res) => res.json({ url: lineFor(req.user) }));
+app.get('/api/live/line', (req, res) => res.json({ url: lineFor(req.user), now: Date.now() }));
 app.get('/api/live', openStream);
 app.post('/api/ticket', (req, res) => { const { path: to } = check(z.object({ path: z.string().startsWith('/api/').max(600) }), req.body); res.json({ ticket: ticketFor(req.user, to) }); });
 app.use('/api', afterChange);
