@@ -17,7 +17,7 @@ export default function Questions({ course, reload }) {
       <select aria-label="Topic" value={f.topic} onChange={set('topic')}><option value="">All topics</option>{course.topics.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
       <select aria-label="Difficulty" value={f.difficulty} onChange={set('difficulty')}><option value="">Any difficulty</option>{LEVELS.map((l) => <option key={l}>{l}</option>)}</select>
       <select aria-label="Status" value={f.status} onChange={set('status')}><option value="">Any status</option><option value="pending">Waiting for review</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
-      <select aria-label="Used for" value={f.pool} onChange={set('pool')}><option value="">Tests and practice</option><option value="exam">Tests</option><option value="practice">Practice</option></select>
+      <select aria-label="Used for" value={f.pool} onChange={set('pool')}><option value="">Assessments and practice</option><option value="exam">Assessments</option><option value="practice">Practice</option></select>
       <span className="grow" /><a className="btn" href={`/api/courses/${course.id}/questions.csv`}>Export</a></div>
     <div className="add-questions"><button className="btn primary" onClick={() => setOpen({ q: undefined })}>Write a question</button><button className="btn" onClick={() => setOpen('paste')}>Paste a question paper</button><button className="btn" onClick={() => setOpen('ai')}>Write with AI</button></div>
     <Reported course={course} />
@@ -38,7 +38,7 @@ function Question({ q, onEdit, reload }) {
   const [run, busy] = useAction();
   const review = (decision) => run(() => post(`/questions/${q.id}/review`, { decision }), decision === 'approved' ? 'Approved. It can be used now.' : 'Rejected').then(reload);
   return <li className={q.status}>
-    <div className="qmeta"><span className={`tag ${q.status}`}>{{ pending: 'Waiting for review', approved: 'Approved', rejected: 'Rejected' }[q.status]}</span><span>{q.topic}</span><span>{q.difficulty}</span><span>{q.pool === 'practice' ? 'Practice' : 'Tests'}</span>{q.source === 'ai' && <span>Drafted by {q.generator}</span>}</div>
+    <div className="qmeta"><span className={`tag ${q.status}`}>{{ pending: 'Waiting for review', approved: 'Approved', rejected: 'Rejected' }[q.status]}</span><span>{q.topic}</span><span>{q.difficulty}</span><span>{q.pool === 'practice' ? 'Practice' : 'Assessments'}</span>{q.source === 'ai' && <span>Drafted by {q.generator}</span>}</div>
     <p className="q"><b>{q.text}</b></p>
     <ol className="opts">{q.options.map((o, i) => <li key={i} className={i === q.correct ? 'right' : ''}><span className={`bubble ${i === q.correct ? 'on' : ''}`}>{LETTERS[i]}</span>{o}{i === q.correct && <span className="sr"> (correct)</span>}</li>)}</ol>
     {q.explanation && <p className="explain">{q.explanation}</p>}
@@ -48,5 +48,5 @@ function Question({ q, onEdit, reload }) {
       {!q.frozen && <button className="btn small" onClick={onEdit}>Edit</button>}
       {q.status === 'pending' && <button className="btn small danger-text" disabled={busy} onClick={() => review('rejected')}>Reject</button>}
       {!q.used_in && q.status !== 'pending' && <ConfirmButton className="btn small danger-text" danger title="Delete this question?" text="This cannot be undone." yes="Delete question" onYes={async () => { await api(`/questions/${q.id}`, { method: 'DELETE' }); reload(); }}>Delete</ConfirmButton>}
-      {q.frozen && <small className="muted">In a published test, so it can no longer change</small>}</div></li>;
+      {q.frozen && <small className="muted">In a published assessment, so it can no longer change</small>}</div></li>;
 }

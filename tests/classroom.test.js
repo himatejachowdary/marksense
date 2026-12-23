@@ -11,8 +11,8 @@ test('sections: work for one section is hidden from the other', async () => {
   const { batches, students } = (await teacher.get(`/courses/${course.id}/batches`)).data;
   assert.deepEqual(batches.map((b) => b.name), ['Alpha', 'Beta'], 'Gamma has another teacher');
   assert.equal(students.length, 16);
-  assert.equal((await teacher.post(`/courses/${course.id}/assignments`, { title: 'For whom?', max_marks: 10, due_at: soon(24) })).status, 400, 'a section has to be chosen');
-  const a = (await teacher.post(`/courses/${course.id}/assignments`, { title: 'Alpha only', max_marks: 10, due_at: soon(24), batch_ids: [batches[0].id] })).data;
+  assert.equal((await teacher.post(`/courses/${course.id}/assignments`, { title: 'For whom?', body: 'Do this.', max_marks: 10, due_at: soon(24) })).status, 400, 'a section has to be chosen');
+  const a = (await teacher.post(`/courses/${course.id}/assignments`, { title: 'Alpha only', body: 'Do this.', max_marks: 10, due_at: soon(24), batch_ids: [batches[0].id] })).data;
   assert.equal((await student.get(`/assignments/${a.id}`)).status, 200);
   for (const who of [beta, sanjay]) {
     assert.equal((await who.get(`/assignments/${a.id}`)).status, 404);
@@ -45,7 +45,7 @@ test('classes repeat weekly, and attendance opens shortly before the start', asy
 });
 
 test('assignments: hand in, replace, get marks, and nobody else can read the file', async () => {
-  const a = (await teacher.post(`/courses/${course.id}/assignments`, { title: 'Essay', batch_ids: alpha, max_marks: 10, due_at: soon(24), allow_late: false })).data;
+  const a = (await teacher.post(`/courses/${course.id}/assignments`, { title: 'Essay', batch_ids: alpha, body: 'Do this.', max_marks: 10, due_at: soon(24), allow_late: false })).data;
   assert.equal((await student.post(`/assignments/${a.id}/submit`, {})).status, 400);
   const form = new FormData(); form.set('body', 'First'); form.set('file', new Blob(['hello']), 'answer.txt');
   assert.equal((await student.post(`/assignments/${a.id}/submit`, form)).status, 201);

@@ -17,7 +17,7 @@ r.get('/courses', async (req, res) => {
   const q = check(z.object({ search: z.string().trim().max(100).default(''), archived: z.enum(['', 'yes']).default(''), brief: z.enum(['', 'yes']).default(''), department: z.string().max(12).default('') }), req.query);
   // `brief` is for lists to choose from: names and sections, without the counting. w.whole spares people who see everything the check of every student.
   res.json(await many(
-    `select c.id, c.code, c.title, c.description, c.archived, c.instructor_id, c.department_id, d.code as department_code, d.name as department, teachers_of($2, c.id) as instructor_name, w.whole,
+    `select c.id, c.code, c.title, c.description, c.archived, c.instructor_id, c.department_id, d.code as department_code, d.name as department, d.school, teachers_of($2, c.id) as instructor_name, w.whole,
        coalesce((select json_agg(json_build_object('id', b.id, 'name', b.name, 'students', (select count(*)::int from enrollments n where n.batch_id=b.id)) order by b.name, b.id) from batches b where b.course_id=c.id and (w.whole or sees_batch($2, c.id, b.id))), '[]') as batches${q.brief ? '' : `,
        (select count(*)::int from enrollments e where e.course_id=c.id and ($1 = 'student' or w.whole or sees_seat($2, c.id, e.student_id))) as students,
        (select count(*)::int from materials m where m.course_id=c.id) as materials,

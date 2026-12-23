@@ -17,7 +17,7 @@ export default function Landing() {
     <section className="hero" id="main">
       <p className="mint-label">Learning analytics for colleges</p>
       <h1>Know what to teach next, <br />not just who passed</h1>
-      <p className="hero-sub">Marksense runs your classes, assignments and timed tests. It marks every paper at once, and shows each student the topic to study next, section by section.</p>
+      <p className="hero-sub">Marksense runs your classes, written work and timed assessments. It marks every paper at once, and shows each student the topic to study next, section by section.</p>
       <div className="actions"><a className="btn primary big-btn" href="#try">Take a sample test <ArrowRight size={18} aria-hidden="true" /></a><Link className="btn big-btn" to="/login">Sign in</Link></div>
       <ProductWindow />
     </section>
@@ -59,13 +59,13 @@ export default function Landing() {
 
 const ROLES = [
   ['student', 'Student', 'Study, sit the test, see what to repair.', ['Notes, classes and due dates in one place', 'Timed tests that survive a refresh', 'A report by topic, with next steps', 'Daily review of missed questions', 'Certificates anyone can check']],
-  ['instructor', 'Instructor', 'Prepare, teach, and see where the class is stuck.', ['Question drafts by AI, approved by you', 'Attendance in under a minute', 'Assignments, marked one after the other', 'A live view while a test is running', 'Your sections, each on its own']],
+  ['instructor', 'Instructor', 'Prepare, teach, and see where the class is stuck.', ['Question drafts by AI, approved by you', 'Attendance in under a minute', 'Written work, marked one after the other', 'A live view while a test is running', 'Your sections, each on its own']],
   ['admin', 'Admin', 'Keep the college running, with nothing hidden.', ['Departments with their own heads', 'One instructor per subject and section', 'Changes for many people at once', 'A watch list with the reasons written out', 'Activity log, sign-ins and a recycle bin', 'Every report as a spreadsheet']]];
 
 // ---- the product, small enough to try. The people in it are the sample class. ----
 const PANES = {
   Reports: { Icon: ChartNoAxesColumn, head: 'Indexing is the topic to teach again', sub: 'Unit Test 2, section Alpha', body: () => <ul className="pw-bars">{[['Normalisation', 72], ['SQL and joins', 66], ['Transactions', 58], ['Indexing', 41]].map(([t, v]) => <li key={t} className={v < 50 ? 'low' : ''}><span>{t}</span><i><b style={{ width: `${v}%` }} /></i><em>{v}%</em></li>)}</ul> },
-  'Watch list': { Icon: Eye, head: 'Three students to talk to', sub: 'With the reasons written out', body: () => <ul className="pw-list">{[['Vikram', 'Average 28%', 'Attendance 67%'], ['Divya', 'Missed 3 tests', 'Average 46%'], ['Sneha', '2 assignments missing', 'Last test down 19']].map(([n, ...w]) => <li key={n}><b>{n}</b><span>{w.map((x) => <i key={x} className="pin">{x}</i>)}</span></li>)}</ul> },
+  'Watch list': { Icon: Eye, head: 'Three students to talk to', sub: 'With the reasons written out', body: () => <ul className="pw-list">{[['Vikram', 'Average 28%', 'Attendance 67%'], ['Divya', 'Missed 3 tests', 'Average 46%'], ['Sneha', '2 papers missing', 'Last test down 19']].map(([n, ...w]) => <li key={n}><b>{n}</b><span>{w.map((x) => <i key={x} className="pin">{x}</i>)}</span></li>)}</ul> },
   Questions: { Icon: FileText, head: 'Drafts waiting for you', sub: 'Written from your notes', body: () => <ul className="pw-list">{[['Which index suits a range search?', 'Medium'], ['What does a covering index avoid?', 'Hard'], ['When does an index slow a table down?', 'Easy']].map(([q, l]) => <li key={q}><b>{q}</b><span><i className="pin grey">{l}</i></span></li>)}</ul> },
   Attendance: { Icon: CalendarCheck, head: 'Everyone starts as present', sub: 'Section Alpha, Thursday 10:00', body: () => <ul className="pw-list">{[['Ananya', 'Present'], ['Rahul', 'Late'], ['Vikram', 'Absent'], ['Zoya', 'Present']].map(([n, w]) => <li key={n}><b>{n}</b><span><i className={`pin ${w === 'Absent' ? '' : 'grey'}`}>{w}</i></span></li>)}</ul> },
 };
@@ -181,7 +181,7 @@ function DraftDesk() {
 // ---- everything it does, by role ----
 const S = 'student', I = 'instructor', A = 'admin';
 export const FEATURES = [
-  ['Timetable', 'Weekly classes for each section', [S, I, A]], ['Attendance', 'Present, late, absent or excused, with a percentage', [S, I, A]], ['Assignments', 'Hand in text, a file or a link; read the feedback', [S, I]], ['Watch list', 'Who may be drifting away, with the reasons written out', [I, A]],
+  ['Timetable', 'Weekly classes for each section', [S, I, A]], ['Attendance', 'Present, late, absent or excused, with a percentage', [S, I, A]], ['Written work', 'Hand in text, a file or a link; read the feedback', [S, I]], ['Watch list', 'Who may be drifting away, with the reasons written out', [I, A]],
   ['Departments and heads', 'A main admin for all, a head for each department', [A]], ['Sections', 'Alpha, Beta, Gamma: each with its own timetable, tests and register', [S, I, A]], ['Who teaches what', 'One table: subjects, sections and an instructor in each cell', [A]], ['Tests for a section', 'One tap takes all of its students', [I, A]], ['Polls', 'One vote each, totals without names', [S, I]], ['Topic and section reports', 'What to teach again, and to whom', [I, A]], ['Instructor report', 'What is done and what waits on each desk', [A]],
   ['Everything about one person', 'Courses, attendance, tests, sign-ins and activity', [A]], ['Changes for many people', 'Move to a section or deactivate a whole selection', [A]], ['Recycle bin', 'Bring back a deleted material or announcement', [A]], ['System page', 'Database, AI, email and sign-ins at a glance', [A]],
   ['Live updates', 'Results, tests and news appear without a refresh', [S, I, A]], ['Report for each test', 'Topics, spread, timing, questions, who was missing', [I, A]], ['Course progress', 'One percentage from notes read and tests taken', [S, I, A]], ['Papers to check', 'Signs of cheating, collected for a person to judge', [I, A]],

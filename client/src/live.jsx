@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from './ui.jsx';
 import { api, apart, liveLine } from './api.js';
+import { useUser } from './session.jsx';
+import { TOLD } from './popup.jsx';
 
 /**
  * Keeps one open line to the server while somebody is signed in. The server says "something changed" and every useLoad()
@@ -11,7 +13,7 @@ import { api, apart, liveLine } from './api.js';
  */
 export function LiveUpdates({ quiet }) {
   const toast = useToast();
-  const go = useNavigate();
+  const go = useNavigate(), student = useUser().role === 'student';
   const now = useRef({}); now.current = { quiet, toast, go };
   useEffect(() => {
     let line, again, sleep, missed = false, far = false;
@@ -21,7 +23,7 @@ export function LiveUpdates({ quiet }) {
       if (m.kind === 'ended') { api('/auth/me').then(open, (e) => { if (e.status === 401) window.dispatchEvent(new CustomEvent('session-ended', { detail: e.need })); }); return; }
       const { quiet: hush, toast: say, go: to } = now.current;
       tell(m);
-      if (m.title && m.kind !== 'paper' && !hush) say({ text: <><b>{m.title}</b> {m.text}</>, label: m.url && 'Open', act: () => to(m.url) });
+      if (m.title && m.kind !== 'paper' && !hush && !(student && TOLD.test(m.text))) say({ text: <><b>{m.title}</b> {m.text}</>, label: m.url && 'Open', act: () => to(m.url) });
     };
     const later = () => { clearTimeout(again); again = setTimeout(() => { if (!document.hidden) { tell({ kind: 'refresh' }); open(); } }, 20_000); };
     // Firebase first repeats the last note, which this page may know already. Its time, from the clock of the server, tells old from new.

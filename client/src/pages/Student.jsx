@@ -15,8 +15,8 @@ export function StartButton({ a, label, className = 'btn primary' }) {
   if (a.open_attempt) return <Link className={className} to={`/exam/${a.open_attempt}`}>{label ?? 'Continue'}</Link>;
   return <ConfirmButton className={className} title={`Start ${a.title}?`} yes="Start now" onYes={start}
     text={<><span className="rule">You get <b>{a.duration_min} minutes</b> for {plural(a.question_count, 'question')}. The clock keeps running if you close or refresh the page.</span>
-      <span className="rule">{a.allowed > 1 ? <>This is <b>attempt {a.used + 1} of {a.allowed}</b>. Your best attempt counts.</> : <>You can sit this test <b>once</b>.</>}{a.negative_pct > 0 && ` A wrong answer costs ${a.negative_pct}% of its marks.`}</span>
-      <span className="rule">{a.guard && 'The test opens in full screen. '}Your instructor can see if you leave the page{a.guard && ' or full screen'}, copy, paste or print, or open the paper on a second device.</span></>}>{label ?? 'Start'}</ConfirmButton>;
+      <span className="rule">{a.allowed > 1 ? <>This is <b>attempt {a.used + 1} of {a.allowed}</b>. Your best attempt counts.</> : <>You can sit this assessment <b>once</b>.</>}{a.negative_pct > 0 && ` A wrong answer costs ${a.negative_pct}% of its marks.`}</span>
+      <span className="rule">{a.guard && 'It opens in full screen. '}Your instructor can see if you leave the page{a.guard && ' or full screen'}, copy, paste or print, or open the paper on a second device.</span></>}>{label ?? 'Start'}</ConfirmButton>;
 }
 
 export function StudentHome() {
@@ -26,20 +26,20 @@ export function StudentHome() {
     const weak = d.mastery.filter((m) => m.pct < 50).length;
     const average = d.results.length ? d.results.reduce((n, r) => n + r.pct, 0) / d.results.length : null;
     const open = d.todo.filter((a) => a.phase === 'open' || a.open_attempt).length;
-    const head = next?.open_attempt ? 'Your paper is still open' : open ? `${open === 1 ? 'One test is' : `${open} tests are`} waiting for you` : weak ? `${plural(weak, 'topic')} to bring up` : 'No tests today';
-    return <><Home page="Today" title={head} sub={next?.open_attempt ? 'The clock is running. Your answers so far are saved.' : open ? 'Pick a quiet moment before you start: the clock does not stop.' : weak ? 'No tests are open, so this is a good time to work on them.' : 'No tests are open and no topic is below 50%.'}>
-      {next && <div className="ticket"><small>{next.open_attempt ? 'In progress' : 'Next test'}</small><h2>{next.title}</h2><dl><div><dt>Time</dt><dd>{next.duration_min} min</dd></div><div><dt>Questions</dt><dd>{next.question_count}</dd></div><div><dt>Closes</dt><dd>{date(next.closes_at)}</dd></div></dl><StartButton a={next} label={next.open_attempt ? 'Continue test' : 'Start test'} className="btn primary big" /></div>}</Home>
-    {average != null && <Stats items={[[`${Math.round(average)}%`, 'average score'], [`${d.results.filter((r) => r.passed).length}/${d.results.length}`, 'tests passed'], ...(t?.attendance?.held ? [[`${Math.round((100 * t.attendance.came) / t.attendance.held)}%`, 'attendance', t.attendance.came / t.attendance.held < 0.75 ? 'warn' : '']] : []), [weak, 'topics below 50%', weak ? 'warn' : '']]} />}
+    const head = next?.open_attempt ? 'Your paper is still open' : open ? `${open === 1 ? 'One assessment is' : `${open} assessments are`} waiting for you` : weak ? `${plural(weak, 'topic')} to bring up` : 'No assessments today';
+    return <><Home page="Today" title={head} sub={next?.open_attempt ? 'The clock is running. Your answers so far are saved.' : open ? 'Pick a quiet moment before you start: the clock does not stop.' : weak ? 'No assessment is open, so this is a good time to work on them.' : 'No assessment is open and no topic is below 50%.'}>
+      {next && <div className="ticket"><small>{next.open_attempt ? 'In progress' : 'Next assessment'}</small><h2>{next.title}</h2><dl><div><dt>Time</dt><dd>{next.duration_min} min</dd></div><div><dt>Questions</dt><dd>{next.question_count}</dd></div><div><dt>Closes</dt><dd>{date(next.closes_at)}</dd></div></dl><StartButton a={next} label={next.open_attempt ? 'Continue' : 'Start assessment'} className="btn primary big" /></div>}</Home>
+    {average != null && <Stats items={[[`${Math.round(average)}%`, 'average score'], [`${d.results.filter((r) => r.passed).length}/${d.results.length}`, 'assessments passed'], ...(t?.attendance?.held ? [[`${Math.round((100 * t.attendance.came) / t.attendance.held)}%`, 'attendance', t.attendance.came / t.attendance.held < 0.75 ? 'warn' : '']] : []), [weak, 'topics below 50%', weak ? 'warn' : '']]} />}
     <div className="split">
     <div>
-      <section><div className="head-row"><h2>Tests to sit</h2><Link to="/tests">All tests</Link></div>
+      <section><div className="head-row"><h2>Assessments to sit</h2><Link to="/assessments">All assessments</Link></div>
         {d.todo.length ? <ul className="list">{d.todo.map((a) => <li key={a.id}><div><b>{a.title}</b><small>{a.duration_min} min · {plural(a.question_count, 'question')} · {a.phase === 'open' ? `closes ${dateTime(a.closes_at)}` : `opens ${dateTime(a.opens_at)}`}</small></div>
           {a.phase === 'open' ? <StartButton a={a} /> : <span className="tag scheduled">Not open yet</span>}</li>)}</ul>
           : <Empty>Nothing to sit right now. Good time to work on a weak topic.</Empty>}
         {d.waiting.map((w) => <p className="waiting" key={w.id}>{w.title}: handed in {date(w.submitted_at)}, results not released yet.</p>)}
       </section>
       {t?.classes.length > 0 && <section><div className="head-row"><h2>Next classes</h2><Link to="/classes">Timetable</Link></div><Agenda list={t.classes} now /></section>}
-      {t?.work.length > 0 && <section><div className="head-row"><h2>Assignments to hand in</h2><Link to="/assignments">All assignments</Link></div><ul className="list">{t.work.map((a) => <li key={a.id}><div><Link to={`/assignments/${a.id}`}>{a.title}</Link><small>{a.code} · {plural(a.max_marks, 'mark')} · {new Date(a.due_at) < Date.now() ? <b className="fail">was due {dateTime(a.due_at)}</b> : `due ${dateTime(a.due_at)}`}</small></div><Link className="btn" to={`/assignments/${a.id}`}>Hand in</Link></li>)}</ul></section>}
+      {t?.work.length > 0 && <section><div className="head-row"><h2>Written work to hand in</h2><Link to="/assessments?kind=written">All written work</Link></div><ul className="list">{t.work.map((a) => <li key={a.id}><div><Link to={`/assignments/${a.id}`}>{a.title}</Link><small>{a.code} · {plural(a.max_marks, 'mark')} · {new Date(a.due_at) < Date.now() ? <b className="fail">was due {dateTime(a.due_at)}</b> : `due ${dateTime(a.due_at)}`}</small></div><Link className="btn" to={`/assignments/${a.id}`}>Hand in</Link></li>)}</ul></section>}
       {t?.polls.map((p) => <PollCard key={p.id} p={p} plain={false} onDone={day.reload} />)}
       <Recommendations list={d.recommendations} hasResults={d.results.length > 0} onChange={s.reload} />
     </div>
@@ -88,7 +88,7 @@ export function Progress() {
         <div className="filters no-print"><Fieldless label="Course"><select value={course} onChange={(e) => setCourse(e.target.value)}><option value="">All courses</option>{codes.map((c) => <option key={c}>{c}</option>)}</select></Fieldless></div>
         <div className="split even"><section><h2>Topic by topic</h2><TopicBars rows={topics} /></section>
           <section><h2>Over time</h2><Trend results={results} />
-            <table><thead><tr><th>Test</th><th>Date</th><th className="n">Score</th><th className="n">%</th><th>Outcome</th></tr></thead><tbody>{[...results].reverse().map((r) => <tr key={r.attempt_id}><td><Link to={`/results/${r.attempt_id}`}>{r.title}</Link></td><td>{date(r.submitted_at)}</td><td className="n">{num(r.score)}/{r.max_score}</td><td className="n">{r.pct}</td><td><Outcome passed={r.passed} /></td></tr>)}</tbody></table></section></div>
+            <table><thead><tr><th>Assessment</th><th>Date</th><th className="n">Score</th><th className="n">%</th><th>Outcome</th></tr></thead><tbody>{[...results].reverse().map((r) => <tr key={r.attempt_id}><td><Link to={`/results/${r.attempt_id}`}>{r.title}</Link></td><td>{date(r.submitted_at)}</td><td className="n">{num(r.score)}/{r.max_score}</td><td className="n">{r.pct}</td><td><Outcome passed={r.passed} /></td></tr>)}</tbody></table></section></div>
         <Growth course={course} />
         <Recommendations list={d.recommendations.filter((r) => !course || r.code === course)} hasResults onChange={s.reload} />
       </>;

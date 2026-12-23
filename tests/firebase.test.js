@@ -121,3 +121,22 @@ test('when Firebase is down the person is still added and the admin is told', as
   down = false;
   assert.equal(r.status, 201); assert.equal(r.data.invited, false); assert.ok(r.data.problem);
 });
+test('with our own mail service, a forgotten password never depends on the email of Firebase', async () => {
+  const letters = [], brevo = await new Promise((r) => { const s = http.createServer(async (req, res) => { let raw = ''; for await (const c of req) raw += c; letters.push(JSON.parse(raw)); res.statusCode = 201; res.end('{}'); }).listen(0, () => r(s)); });
+  Object.assign(process.env, { BREVO_API_KEY: 'k', MAIL_FROM: 'owner@example.net', BREVO_TEST_URL: `http://localhost:${brevo.address().port}/` });
+  try {
+    answer.signUp({ email: 'owner@college-mail.com', password: 'known to firebase' }); followLink('owner@college-mail.com', 'known to firebase');
+    const [u] = await t.many("insert into users (name,email,role,firebase_uid,consent_at) values ('Owner','owner@college-mail.com','instructor',$1,now()) returning id", [accounts.get('owner@college-mail.com').uid]);
+    const s = await t.as(), n = mails.length;
+    assert.equal((await s.post('/auth/login', { email: 'owner@college-mail.com', password: 'known to firebase' })).status, 200);
+    assert.equal((await s.post('/auth/forgot', { email: 'owner@college-mail.com' })).status, 200);
+    for (let i = 0; i < 60 && !letters.length; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.deepEqual(letters[0].to.map((x) => x.email), ['owner@college-mail.com']); assert.match(letters[0].subject, /new password/i);
+    assert.equal(mails.length, n, 'Firebase sends nothing');
+    const token = letters[0].textContent.match(/set-password#([\w-]+)/)[1], fresh = await t.as();
+    assert.equal((await fresh.post('/auth/set-password', { token, password: 'chosen after the mail', consent: true })).status, 200);
+    assert.equal((await fresh.post('/auth/login', { email: 'owner@college-mail.com', password: 'chosen after the mail' })).status, 200);
+    assert.equal((await fresh.post('/auth/login', { email: 'owner@college-mail.com', password: 'known to firebase' })).status, 401, 'the old password is over');
+    assert.ok(u.id);
+  } finally { for (const k of ['BREVO_API_KEY', 'MAIL_FROM', 'BREVO_TEST_URL']) delete process.env[k]; brevo.closeAllConnections(); brevo.close(); }
+});

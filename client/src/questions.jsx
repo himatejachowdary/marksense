@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { LETTERS, api, plural, post } from './api.js';
 import { Field, Modal, useAction, useToast } from './ui.jsx';
 
@@ -9,20 +9,23 @@ export const LEVELS = ['easy', 'medium', 'hard'];
 /** Where a new question belongs. A course without topics gets its first one here, so nobody has to leave the form. */
 export const firstTopic = (course, id) => (id ? { topic_id: id } : course.topics[0] ? { topic_id: course.topics[0].id } : { topic: '' });
 export const topicReady = (v) => Boolean(v.topic_id || v.topic?.trim());
-export function TopicField({ topics, value, onChange, none }) {
-  const naming = value.topic !== undefined;
-  return <>{(topics.length > 0 || none) && <Field label="Topic"><select value={naming ? 'new' : value.topic_id ?? ''} onChange={(e) => onChange(e.target.value === 'new' ? { topic: '' } : e.target.value ? { topic_id: Number(e.target.value) } : {})}>
-      {none && <option value="">{none}</option>}{topics.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}<option value="new">New topic…</option></select></Field>}
-    {naming && <Field label={topics.length ? 'Its name' : 'Topic'} hint={topics.length ? '' : 'The first topic of this course, for example the name of unit 1.'}><input required maxLength={100} autoFocus={topics.length > 0} value={value.topic} onChange={(e) => onChange({ topic: e.target.value })} /></Field>}</>;
+/** The topic is written by hand. The topics of the course are there to tap; any other name becomes a new topic. */
+export function TopicField({ topics, value, onChange, none, hint }) {
+  const id = useId(), now = value.topic ?? topics.find((t) => t.id === value.topic_id)?.name ?? '';
+  const type = (name) => { const t = topics.find((x) => x.name.toLowerCase() === name.trim().toLowerCase()); onChange(t && t.name === name ? { topic_id: t.id } : { topic: name }); };
+  const isNew = value.topic?.trim() && !topics.some((t) => t.name.toLowerCase() === value.topic.trim().toLowerCase());
+  return <div className="field topic"><label className="label" htmlFor={id}>Topic</label><div><input id={id} required={!none} maxLength={100} autoComplete="off" value={now} placeholder={topics.length ? 'Tap one below, or type a new one' : 'For example, the name of unit 1'} onChange={(e) => type(e.target.value)} />
+    {topics.length > 0 && <div className="topic-list" role="group" aria-label="Topics of this course">{topics.map((t) => <button type="button" key={t.id} aria-pressed={now.trim().toLowerCase() === t.name.toLowerCase()} onClick={() => onChange(none && now === t.name ? {} : { topic_id: t.id })}>{t.name}</button>)}</div>}
+    {(isNew || hint) && <span className="hint">{isNew ? 'This becomes a new topic of the course.' : hint}</span>}</div></div>;
 }
 const Level = ({ value, onChange }) => <Field label="Difficulty"><select value={value} onChange={onChange}>{LEVELS.map((l) => <option key={l}>{l}</option>)}</select></Field>;
-const Pool = ({ value, onChange }) => <Field label="Use for"><select value={value} onChange={onChange}><option value="exam">Tests</option><option value="practice">Practice</option></select></Field>;
+const Pool = ({ value, onChange }) => <Field label="Use for"><select value={value} onChange={onChange}><option value="exam">Assessments</option><option value="practice">Practice</option></select></Field>;
 
 /** One question. `forTest` hides the choice between tests and practice. onSaved gets { id, difficulty }. */
-export function QuestionEditor({ course, q = {}, forTest, onClose, onSaved }) {
+export function QuestionEditor({ course, q = {}, start, forTest, onClose, onSaved }) {
   const empty = { text: '', options: ['', '', '', ''], correct: null, explanation: '' };
   const [v, setV] = useState({ ...empty, difficulty: 'medium', pool: 'exam', ...(q.id && { text: q.text, options: q.options, correct: q.correct, explanation: q.explanation, difficulty: q.difficulty, pool: q.pool }) });
-  const [topic, setTopic] = useState(firstTopic(course, q.topic_id));
+  const [topic, setTopic] = useState(q.topic_id ? firstTopic(course, q.topic_id) : start ?? firstTopic(course));
   const [more, setMore] = useState([]); // topics made here, until the course is loaded again
   const [done, setDone] = useState(0);
   const [run, busy] = useAction();
@@ -69,9 +72,9 @@ Explanation: A primary key is unique and never empty.
 A) DELETE   B) DROP   C) CLEAR   D) ERASE
 Answer: B`;
 /** A question paper from Word or a PDF, or rows from a spreadsheet. The server says what it understood before anything is added. */
-export function PasteQuestions({ course, forTest, onClose, onSaved }) {
+export function PasteQuestions({ course, start, forTest, onClose, onSaved }) {
   const [text, setText] = useState('');
-  const [topic, setTopic] = useState(firstTopic(course));
+  const [topic, setTopic] = useState(start ?? firstTopic(course));
   const [v, setV] = useState({ difficulty: 'medium', pool: 'exam' });
   const [report, setReport] = useState(null);
   const [run, busy] = useAction();
@@ -94,7 +97,7 @@ export function PasteQuestions({ course, forTest, onClose, onSaved }) {
     <div className="form-foot">{report?.ready ? <button className="btn primary" disabled={busy} onClick={() => send(false)}>{busy ? 'Adding…' : `Add ${plural(report.ready, 'question')}`}</button> : <button className="btn primary" disabled={busy || !text.trim() || !topicReady(topic)} onClick={() => send(true)}>{busy ? 'Reading…' : 'Check the questions'}</button>}<button className="link-btn" onClick={onClose}>Cancel</button></div></Modal>;
 }
 
-/** What the AI reads. Shared by test questions and assignments. `value.source` is '', a material id, 'file' or 'text'. */
+/** What the AI reads. Shared by assessment tests and written work. `value.source` is '', a material id, 'file' or 'text'. */
 export function SourceField({ course, value, onChange, hint }) {
   const usable = course.materials.filter((m) => m.kind !== 'link' && m.text_length > 200);
   return <><Field label="Base them on" hint={hint}><select value={value.source} onChange={(e) => onChange({ ...value, source: e.target.value, file: null })}><option value="">Only the topic name</option>{usable.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}<option value="file">A manual or notes from my computer…</option><option value="text">Text that I paste…</option></select></Field>
@@ -109,8 +112,8 @@ export function aiBody(fields, source) {
 }
 export const tooBig = (source) => source.source === 'file' && source.file?.size > 4 * 1024 * 1024;
 
-export function GenerateQuestions({ course, ai, forTest, onClose, onSaved }) {
-  const [topic, setTopic] = useState(firstTopic(course));
+export function GenerateQuestions({ course, ai, start, forTest, onClose, onSaved }) {
+  const [topic, setTopic] = useState(start ?? firstTopic(course));
   const [v, setV] = useState({ difficulty: 'medium', count: 5, pool: 'exam' });
   const [source, setSource] = useState({ source: '' });
   const [drafts, setDrafts] = useState(null);

@@ -59,17 +59,17 @@ function ClassForm({ k, course, onClose, onDone }) {
     <Field label="Room"><input name="place" maxLength={120} defaultValue={k?.place} /></Field><Field label="Online link" hint="A Google Meet, Teams or Zoom address, if there is one"><input name="link" type="url" placeholder="https://" defaultValue={k?.link ?? ''} /></Field>
     <div className="form-foot"><button className="btn primary" disabled={busy || !who.ready}>{k ? 'Save class' : 'Plan class'}</button><button type="button" className="link-btn" onClick={onClose}>Cancel</button></div></form></Modal>;
 }
-/** Which course, and which sections of it. Shared by classes and assignments; `onChange` gets the chosen sections. */
-export function CourseAndSections({ course, topics, onChange }) {
+/** Which course, and which sections of it; `onChange` gets the chosen sections. */
+function CourseAndSections({ course, onChange }) {
   const courses = useLoad('/courses?brief=yes');
   const [id, setId] = useState(course?.id ?? '');
   const c = course ?? courses.data?.find((x) => x.id === id) ?? courses.data?.[0];
-  return <>{!course && <Field label="Course"><select name="course_id" required value={c?.id ?? ''} onChange={(e) => setId(Number(e.target.value))}>{courses.data?.map((x) => <option key={x.id} value={x.id}>{x.code} {x.title}</option>)}</select></Field>}{course && <input type="hidden" name="course_id" value={course.id} />}{c && <Parts key={c.id} course={c} topics={topics} onChange={onChange} />}</>;
+  return <>{!course && <Field label="Course"><select name="course_id" required value={c?.id ?? ''} onChange={(e) => setId(Number(e.target.value))}>{courses.data?.map((x) => <option key={x.id} value={x.id}>{x.code} {x.title}</option>)}</select></Field>}{course && <input type="hidden" name="course_id" value={course.id} />}{c && <Parts key={c.id} course={c} onChange={onChange} />}</>;
 }
-function Parts({ course, topics, onChange }) {
-  const s = useSections(course), c = useLoad(`/courses/${course.id}`);
-  useEffect(() => { onChange({ ids: s.ids, ready: s.ready, course: c.data }); }, [s.ids, s.ready, c.data]);
-  return <><SectionPicker s={s} label="For" />{topics && <Field label="Topic"><select name="topic_id"><option value="">Not about one topic</option>{c.data?.topics?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>}</>;
+function Parts({ course, onChange }) {
+  const s = useSections(course);
+  useEffect(() => { onChange({ ids: s.ids, ready: s.ready }); }, [s.ids, s.ready]);
+  return <SectionPicker s={s} label="For" />;
 }
 
 /** The attendance sheet: everyone starts as present, so only the exceptions need a tap. */

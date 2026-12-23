@@ -48,17 +48,23 @@ async function saveBatches(c, assessmentId, ids) {
   if (ids[0]) await c.query('insert into assessment_batches select $1, unnest($2::int[])', [assessmentId, ids]);
 }
 
+const LIST = `select s.*, c.code, c.title as course, c.department_id, d.code as department_code, d.name as department,
+    (select count(*)::int from attempts t where t.assessment_id=s.id and t.submitted_at is not null and t.counts and (w.whole or sees_seat($1, s.course_id, t.student_id))) as submissions,
+    (select count(*)::int from enrollments e where e.course_id=s.course_id and test_for(s.id, e.batch_id) and (w.whole or sees_seat($1, s.course_id, e.student_id))) as students,
+    (select string_agg(b.name, ', ' order by b.name) from assessment_batches x join batches b on b.id=x.batch_id where x.assessment_id=s.id and (w.whole or sees_batch($1, s.course_id, b.id))) as sections,
+    (select round(avg(t.pct)::numeric,1)::float8 from attempts t where t.assessment_id=s.id and t.submitted_at is not null and t.counts and (w.whole or sees_seat($1, s.course_id, t.student_id))) as average
+  from assessment_state s join courses c on c.id=s.course_id left join departments d on d.id=c.department_id cross join lateral (select whole_course($1, c.id) as whole offset 0) w`;
+/** Every assessment this teacher or admin may see, newest first, over all courses. */
+r.get('/assessments', staff, async (req, res) => {
+  res.json(await many(`${LIST} where not c.archived and sees_course($1, c.id) and (w.whole or sees_test($1, s.id)) order by s.opens_at desc, s.id desc limit 500`, [req.user.id]));
+});
 r.get('/courses/:id/assessments', async (req, res) => {
   const c = await courseFor(req.user, req.params.id);
   if (req.user.role === 'student') {
     await sweepExpired();
     return res.json(await studentTests(req.user.id, c.id));
   }
-  res.json(await many(
-    `select s.*, (select count(*)::int from attempts t where t.assessment_id=s.id and t.submitted_at is not null and t.counts and sees_seat($2, s.course_id, t.student_id)) as submissions,
-       (select string_agg(b.name, ', ' order by b.name) from assessment_batches x join batches b on b.id=x.batch_id where x.assessment_id=s.id and sees_batch($2, s.course_id, b.id)) as sections,
-       (select round(avg(t.pct)::numeric,1)::float8 from attempts t where t.assessment_id=s.id and t.submitted_at is not null and t.counts and sees_seat($2, s.course_id, t.student_id)) as average
-     from assessment_state s where s.course_id=$1 and sees_test($2, s.id) order by s.opens_at desc, s.id desc`, [c.id, req.user.id]));
+  res.json(await many(`${LIST} where s.course_id=$2 and sees_test($1, s.id) order by s.opens_at desc, s.id desc`, [req.user.id, c.id]));
 });
 
 async function saveQuestions(c, assessmentId, questions) {
@@ -117,8 +123,8 @@ r.post('/assessments/:id/publish', staff, async (req, res) => {
   if (bad.n) fail(409, `${bad.n === 1 ? 'One question is' : `${bad.n} questions are`} not approved yet. Review before publishing.`);
   await one("update assessments set status='published' where id=$1 returning id", [a.id]);
   await log(req.user.id, 'assessment.publish', `${a.course_code}: ${a.title}`);
-  publish('test', { ...audience(a), by: req.user.id, title: a.title, text: new Date(a.opens_at) <= new Date() ? 'is open now' : 'has been announced', url: '/tests',
-    mail: { subject: `New test: ${a.title}`, lines: [`${a.course_title} (${a.course_code})`, `Opens ${when(a.opens_at)}\nCloses ${when(a.closes_at)}\nTime to write: ${a.duration_min} minutes, ${a.question_count} questions`], button: ['See my tests', '/tests'] } });
+  publish('test', { ...audience(a), by: req.user.id, title: a.title, text: new Date(a.opens_at) <= new Date() ? 'is open now' : 'has been announced', url: '/assessments',
+    mail: { subject: `New assessment: ${a.title}`, lines: [`${a.course_title} (${a.course_code})`, `Opens ${when(a.opens_at)}\nCloses ${when(a.closes_at)}\nTime to write: ${a.duration_min} minutes, ${a.question_count} questions`], button: ['See my assessments', '/assessments'] } });
   res.json({ ok: true });
 });
 
@@ -142,8 +148,8 @@ r.post('/assessments/:id/release', staff, async (req, res) => {
   await sweepExpired();
   await one('update assessments set released_at=coalesce(released_at, now()) where id=$1 returning id', [a.id]);
   await log(req.user.id, 'assessment.release', `${a.course_code}: ${a.title}`);
-  publish('result', { ...audience(a), by: req.user.id, title: a.title, text: 'results are out', url: '/tests',
-    mail: { subject: `Results are out: ${a.title}`, lines: [`${a.course_title} (${a.course_code})`, 'Your marks, the correct answers and the topics to work on next are on your page.'], button: ['See my result', '/tests'] } });
+  publish('result', { ...audience(a), by: req.user.id, title: a.title, text: 'results are out', url: '/assessments',
+    mail: { subject: `Results are out: ${a.title}`, lines: [`${a.course_title} (${a.course_code})`, 'Your marks, the correct answers and the topics to work on next are on your page.'], button: ['See my result', '/assessments'] } });
   res.json({ ok: true });
 });
 
@@ -233,7 +239,7 @@ r.post('/assessments/:id/students/:sid/another', staff, async (req, res) => {
   if (!s) fail(404, 'Student not found in this course');
   await one('insert into extra_attempts (assessment_id, student_id) values ($1,$2) on conflict (assessment_id, student_id) do update set extra=extra_attempts.extra+1 returning extra', [a.id, s.id]);
   await log(req.user.id, 'attempt.another', `${s.name}, ${a.title}`);
-  publish('test', { to: { user: s.id }, title: a.title, text: 'you may sit it once more', url: '/tests' });
+  publish('test', { to: { user: s.id }, title: a.title, text: 'you may sit it once more', url: '/assessments' });
   res.json({ ok: true });
 });
 /** Raises the number of attempts of a running test. It never goes down: somebody may already have used theirs. */

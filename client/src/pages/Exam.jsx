@@ -19,7 +19,7 @@ export default function Exam() {
     } catch (error) { setState({ data: null, error }); }
   }, [id, go]);
   useEffect(() => { load(); }, [load]);
-  return <Load state={{ ...state, reload: load }} what="the test">{(d) => <Paper key={d.id} paper={d} />}</Load>;
+  return <Load state={{ ...state, reload: load }} what="the assessment">{(d) => <Paper key={d.id} paper={d} />}</Load>;
 }
 
 function Paper({ paper }) {
@@ -94,7 +94,7 @@ function Paper({ paper }) {
     }, 500);
     return () => clearInterval(t);
   }, [paper, submit]);
-  // The instructor may give more time, or close the test, while the student is writing.
+  // The instructor may give more time, or close the assessment, while the student is writing.
   useEffect(() => {
     const look = async () => {
       const c = await api(`/attempts/${paper.id}/clock`).catch(() => null);
@@ -114,7 +114,7 @@ function Paper({ paper }) {
     let gone = 0;
     const away = () => {
       if (document.hidden) { gone = Date.now(); note('left'); }
-      else if (gone) { note('left', Math.round((Date.now() - gone) / 1000)); gone = 0; if (!done.current) toast('You left the test page. Your instructor can see this.', true); }
+      else if (gone) { note('left', Math.round((Date.now() - gone) / 1000)); gone = 0; if (!done.current) toast('You left the assessment page. Your instructor can see this.', true); }
     };
     const clip = (e) => { note(e.type); if (paper.guard) e.preventDefault(); };
     const menu = (e) => { if (paper.guard) e.preventDefault(); };
@@ -155,7 +155,7 @@ function Paper({ paper }) {
       <div className={`clock ${secs <= 60 ? 'low' : ''}`} role="timer" aria-label="Time left">{clock}</div>
       <button className="btn primary" onClick={() => setAsking(true)}>Submit</button></header>
     <span className="sr" role="alert">{secs === 60 ? 'One minute left' : ''}</span>
-    {gate && <div className="gate"><h1>This test runs in full screen</h1><p>Your clock is already running and your answers are kept. Leaving full screen is noted for your instructor.</p><button className="btn primary big" autoFocus onClick={() => document.documentElement.requestFullscreen().catch(() => setWithout(true))}>Go to full screen</button><button className="link-btn" onClick={() => { setWithout(true); post(`/attempts/${paper.id}/events`, { kind: 'fullscreen' }).catch(() => {}); }}>I cannot use full screen</button></div>}
+    {gate && <div className="gate"><h1>This assessment runs in full screen</h1><p>Your clock is already running and your answers are kept. Leaving full screen is noted for your instructor.</p><button className="btn primary big" autoFocus onClick={() => document.documentElement.requestFullscreen().catch(() => setWithout(true))}>Go to full screen</button><button className="link-btn" onClick={() => { setWithout(true); post(`/attempts/${paper.id}/events`, { kind: 'fullscreen' }).catch(() => {}); }}>I cannot use full screen</button></div>}
     <div className="exam-body" hidden={gate}>
       <section className="question">
         <p className="muted">Question {at + 1} of {paper.questions.length} · {plural(q.marks, 'mark')}{paper.negative_pct > 0 && ` · a wrong answer costs ${paper.negative_pct}%`}</p>

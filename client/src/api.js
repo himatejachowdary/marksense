@@ -51,6 +51,7 @@ export const post = (p, body = {}) => api(p, { method: 'POST', body });
 /**
  * Loads a path and ignores answers that arrive after the path has changed.
  * It asks again when live.jsx hears that something changed, while the old data stays on screen.
+ * Without a path it waits. `of` is the path the data belongs to, because the old data stays while the next one is on its way.
  * live: false keeps still (a quiz in progress). progress: true also follows every saved answer (the live view).
  */
 export function useLoad(path, { live = true, progress = false } = {}) {
@@ -58,8 +59,9 @@ export function useLoad(path, { live = true, progress = false } = {}) {
   const latest = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++latest.current;
+    if (!path) return set({ data: null, error: null, loading: false });
     set((s) => ({ ...s, loading: true }));
-    try { const data = await shared(path); if (mine === latest.current) set({ data, error: null, loading: false }); }
+    try { const data = await shared(path); if (mine === latest.current) set({ data, error: null, loading: false, of: path }); }
     catch (error) { if (mine === latest.current) set((s) => (s.data && !(error.status < 500) ? { ...s, loading: false } : { data: null, error, loading: false })); }
   }, [path]);
   useEffect(() => { reload(); return () => { latest.current++; }; }, [reload]);

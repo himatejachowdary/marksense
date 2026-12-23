@@ -16,7 +16,7 @@ const PAGES = {
       <tr><td>During a test: leaving the page or full screen and for how long, copying, pasting and printing (not what you copied), and whether the paper was opened in a second browser</td><td>To keep tests fair. Your instructor sees it and decides; nothing happens automatically. We do not use your camera, microphone or screen</td></tr>
       <tr><td>Answers of a class compared with each other</td><td>To notice papers with many identical mistakes. Only staff see this</td></tr>
       <tr><td>Sign-ins: time, browser and system, right or wrong</td><td>To show you where you are signed in and to stop guessing. Deleted after 90 days</td></tr>
-      <tr><td>Attendance in your classes, and the assignments you hand in with their marks and feedback</td><td>For your record. Your instructors and admins see them, other students do not</td></tr>
+      <tr><td>Attendance in your classes, and the written work you hand in with their marks and feedback</td><td>For your record. Your instructors and admins see them, other students do not</td></tr>
       <tr><td>Your vote in a course poll</td><td>To count it. Staff see totals only, never who chose what</td></tr>
       <tr><td>Doubts and replies you post</td><td>To answer them. Everyone in the course sees them with your name</td></tr>
       <tr><td>Practice answers, materials opened and how far you read them, private notes, study plans</td><td>For recommendations, daily review, course progress, your streak and badges. Your instructors and admins see your progress and study days, never your private notes</td></tr>

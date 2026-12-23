@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, dateTime, forInput, num, plural, post, useLoad, when } from '../api.js';
-import { SourceField, TopicField, aiBody, firstTopic, tooBig, LEVELS } from '../questions.jsx';
+import { AudienceFields, Builder, Line, forWhom, useAudience } from '../build.jsx';
+import { SourceField, TopicField, aiBody, firstTopic, tooBig, topicReady, LEVELS } from '../questions.jsx';
 import { ConfirmButton, Empty, Field, Load, Mark, Modal, Stats, Title, useAction, useToast } from '../ui.jsx';
 import { Meter } from '../charts.jsx';
 import { useUser } from '../session.jsx';
-import { CourseAndSections } from './Classes.jsx';
 
 const late = (a) => new Date(a.due_at) < Date.now();
 function StudentState({ a }) {
@@ -13,66 +13,69 @@ function StudentState({ a }) {
   if (a.submitted_at) return <span className="muted">Handed in, not marked yet</span>;
   return late(a) ? <span className="fail">{a.allow_late ? 'Late' : 'Missed'}</span> : <Link className="btn small primary" to={`/assignments/${a.id}`}>Hand in</Link>;
 }
-export function AssignmentList({ course, adding, closeAdding }) {
-  const staff = useUser().role !== 'student';
+export function AssignmentList({ course }) {
+  const staff = useUser().role !== 'student', { pathname, search } = useLocation();
   const s = useLoad(`/assignments${course ? `?course=${course.id}` : ''}`);
-  const [make, setMake] = useState(false);
   const [pick, setPick] = useState('');
-  const go = useNavigate();
-  const close = () => { setMake(false); closeAdding?.(); };
-  return <><Load state={s} what="assignments">{(all) => {
+  return <Load state={s} what="the written work">{(all) => {
     const codes = [...new Set(all.map((a) => a.code))], list = all.filter((a) => !pick || a.code === pick);
     const marked = all.filter((a) => a.marked_at), todo = all.filter((a) => !a.submitted_at && (!late(a) || a.allow_late)).length;
     const groups = staff ? [['To mark', list.filter((a) => a.unmarked)], ['Open', list.filter((a) => !a.unmarked && !late(a)).reverse()], ['Finished', list.filter((a) => !a.unmarked && late(a))]]
       : [['To hand in', list.filter((a) => !a.submitted_at && (!late(a) || a.allow_late)).reverse()], ['Handed in and past', list.filter((a) => a.submitted_at || (late(a) && !a.allow_late))]];
+    const make = staff && course && <Link className="btn primary" to={`/assessments/new?kind=written&course=${course.id}`} state={{ from: pathname + search }}>New written work</Link>;
     return <>{!course && !staff && all.length > 0 && <Stats items={[[todo, 'to hand in'], [all.filter((a) => a.submitted_at && !a.marked_at).length, 'waiting for marks'], [marked.length ? `${Math.round(marked.reduce((n, a) => n + (100 * a.marks) / a.max_marks, 0) / marked.length)}%` : '–', 'average']]} />}
-      {(codes.length > 1 || (course && staff)) && <div className="filters">{codes.length > 1 && <select aria-label="Course" value={pick} onChange={(e) => setPick(e.target.value)}><option value="">All courses</option>{codes.map((c) => <option key={c}>{c}</option>)}</select>}{course && staff && <><span className="grow" /><button className="btn primary" onClick={() => setMake(true)}>New assignment</button></>}</div>}
-      {!list.length && <Empty>{staff ? 'No assignments yet.' : 'No assignment has been set for you yet.'}</Empty>}
+      {(codes.length > 1 || make) && <div className="filters">{codes.length > 1 && <select aria-label="Course" value={pick} onChange={(e) => setPick(e.target.value)}><option value="">All courses</option>{codes.map((c) => <option key={c}>{c}</option>)}</select>}<span className="grow" />{make}</div>}
+      {!list.length && <Empty>{staff ? 'No written work yet. Set questions that students answer in their own words or in a file.' : 'No written work has been set for you yet.'}</Empty>}
       {groups.map(([name, x]) => x.length > 0 && <section key={name}><h2>{name}</h2><ul className="list">{x.map((a) => <li key={a.id}><div><Link to={`/assignments/${a.id}`}>{a.title}</Link><small>{a.code} · {late(a) ? 'was due' : 'due'} {dateTime(a.due_at)} · {plural(a.max_marks, 'mark')}{a.batch && ` · ${a.batch}`}{a.topic && ` · ${a.topic}`}</small></div>
         <span className="right">{staff ? <span className="run"><span>{a.handed} of {a.expected} handed in{a.unmarked > 0 && <>, <b>{a.unmarked} to mark</b></>}{a.average != null && `, average ${a.average}%`}</span><Meter pct={a.expected ? (100 * a.handed) / a.expected : 0} label={`${a.handed} of ${a.expected} handed in`} /></span> : <StudentState a={a} />}</span></li>)}</ul></section>)}</>;
-  }}</Load>{(make || adding) && <AssignmentForm course={course} onClose={close} onDone={(a) => { close(); if (a.made > 1) s.reload(); else go(`/assignments/${a.id}`); }} />}</>;
+  }}</Load>;
 }
-export function AssignmentsPage() {
-  const staff = useUser().role !== 'student';
-  const [params, setParams] = useSearchParams();
-  return <><Title sub={staff ? 'Written work, handed in and marked here.' : 'Written work: hand it in here and read the feedback.'} actions={staff && <button className="btn primary" onClick={() => setParams({ add: 1 })}>New assignment</button>}>Assignments</Title><AssignmentList adding={staff && params.get('add')} closeAdding={() => setParams({}, { replace: true })} /></>;
-}
-function AssignmentForm({ a, course, onClose, onDone }) {
-  const [who, setWho] = useState({ ids: [], ready: Boolean(a) });
-  const [list, setList] = useState(() => (a?.questions ?? []).map((q) => ({ ...q, key: Math.random() })));
-  const [ai, setAi] = useState(false);
+const ownKey = (q) => ({ ...q, key: Math.random() });
+/** New written work, or a change to one (`a`). The same steps as an assessment test. */
+export function WorkBuilder({ a, start, onClose, onDone }) {
+  const who = useAudience({ fixed: a && { id: a.course_id, code: a.code, title: a.course, batches: [] }, start: { course: start } }), cid = who.course?.id;
+  const full = useLoad(cid ? `/courses/${cid}` : null, { live: false }), course = full.data?.id === cid ? full.data : null;
+  const due = new Date(Date.now() + 7 * 864e5); due.setHours(23, 0, 0, 0);
+  const [v, setV] = useState({ title: a?.title ?? '', body: a?.body ?? '', max_marks: a?.max_marks ?? 20, due_at: forInput(a?.due_at ?? due), allow_late: a?.allow_late ?? true }), [topics, setTopics] = useState({});
+  const [list, setList] = useState(() => (a?.questions ?? []).map(ownKey)), [whole, setWhole] = useState(Boolean(a && !a.questions.length));
+  const [at, setAt] = useState(0), [ai, setAi] = useState(false), [dirty, setDirty] = useState(false);
   const [run, busy] = useAction();
   // The answers belong to these questions, so they stay as they are once somebody has handed in work.
-  const fixed = Boolean(a?.students?.some((x) => x.id)), total = list.reduce((n, q) => n + (Number(q.marks) || 0), 0), edit = (key, x) => setList((l) => l.map((q) => (q.key === key ? { ...q, ...x } : q)));
-  const add = (some) => setList((l) => [...l, ...some.map((q) => ({ ...q, key: Math.random() }))]);
-  const save = async (e) => {
-    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    const b = { title: f.title, body: f.body, due_at: new Date(f.due_at).toISOString(), allow_late: Boolean(f.allow_late), ...(!fixed && { questions: list.map((q) => ({ text: q.text, marks: Number(q.marks), guide: q.guide ?? '' })) }) };
-    const r = await run(() => (a ? api(`/assignments/${a.id}`, { method: 'PATCH', body: b }) : post(`/courses/${f.course_id}/assignments`, { ...b, max_marks: Number(f.max_marks) || undefined, batch_ids: who.ids, topic_id: f.topic_id ? Number(f.topic_id) : null })), a ? 'Assignment changed' : (x) => (x.made > 1 ? `Set for ${x.made} sections, each with its own list of work` : 'Assignment set'));
+  const fixed = Boolean(a?.students?.some((x) => x.id)), topic = topics[cid] ?? {}, asked = whole ? [] : list, total = whole ? Number(v.max_marks) : asked.reduce((n, q) => n + (Number(q.marks) || 0), 0);
+  const put = (x) => { setDirty(true); setV({ ...v, ...x }); }, set = (k) => (e) => put({ [k]: e.target.value }), alter = (fn) => { setDirty(true); setList(fn); };
+  const edit = (key, x) => alter((l) => l.map((q) => (q.key === key ? { ...q, ...x } : q))), add = (some) => alter((l) => [...l, ...some.map(ownKey)]);
+  const wrong = whole ? (!v.body.trim() ? 'Describe the task.' : !(total >= 1 && total <= 100) ? 'Marks go from 1 to 100.' : '') : !asked.length ? 'Add at least one question.' : asked.some((q) => !q.text.trim()) ? 'One question is still empty.' : asked.some((q) => !(Number(q.marks) >= 0.5)) ? 'Give each question its marks.' : !Number.isInteger(total) ? 'The marks together must be a whole number.' : total > 100 ? `The marks together are ${total}. The most is 100.` : '';
+  const dueOk = Boolean(v.due_at) && (a || new Date(v.due_at) > Date.now());
+  const steps = [['For whom', Boolean((a || who.ready) && v.title.trim()), who.course?.code], ['Questions', fixed || !wrong, wrong && !fixed ? '' : `${whole ? 'One task' : asked.length}, ${plural(total, 'mark')}`], ['Due date', Boolean(dueOk), ''], ['Check', false]];
+  const why = [!who.course ? '' : !a && !who.s.ready ? 'Choose at least one section.' : !v.title.trim() ? 'Give it a title.' : '', fixed ? '' : wrong, 'The due date must be in the future.', ''][at];
+  const save = async () => {
+    const b = { title: v.title.trim(), body: v.body, due_at: new Date(v.due_at).toISOString(), allow_late: v.allow_late, ...(!fixed && { questions: asked.map((q) => ({ text: q.text, marks: Number(q.marks), guide: q.guide ?? '' })) }) };
+    const r = await run(() => (a ? api(`/assignments/${a.id}`, { method: 'PATCH', body: b }) : post(`/courses/${cid}/assignments`, { ...b, max_marks: whole ? total : undefined, batch_ids: who.ids, ...topic })), a ? 'Written work changed' : `Set for ${forWhom(who)}. They are told now.`);
     if (r) onDone(r);
   };
-  const due = new Date(Date.now() + 7 * 864e5); due.setHours(23, 0, 0, 0);
-  return <Modal wide title={a ? 'Change this assignment' : 'New assignment'} onClose={onClose}><form id="assignment" onSubmit={save}>{!a && <CourseAndSections course={course} topics onChange={setWho} />}
-    <Field label="Title"><input name="title" required maxLength={150} defaultValue={a?.title} /></Field><Field label={list.length ? 'Instructions' : 'What to do'} hint={list.length ? 'You can leave this empty.' : ''}><textarea name="body" rows={list.length ? 3 : 6} maxLength={10000} defaultValue={a?.body} /></Field>
-    <fieldset className="line-group tasks"><legend>Questions</legend>
-      {fixed ? <p className="hint">{list.length ? 'Students have handed in work, so the questions can no longer change.' : 'Students have handed in work, so no questions can be added.'}</p> : <>
-        {!list.length && <p className="hint">Add questions with their own marks, or set the whole task above.</p>}
-        <ol>{list.map((q, i) => <li key={q.key}><textarea required rows={3} maxLength={3000} aria-label={`Question ${i + 1}`} value={q.text} autoFocus={q.fresh} onChange={(e) => edit(q.key, { text: e.target.value })} />
-          <div className="task-row"><label>Marks <input type="number" min={0.5} max={100} step={0.5} required value={q.marks} onChange={(e) => edit(q.key, { marks: e.target.value })} /></label>
-            <button type="button" className="link-btn" disabled={!i} onClick={() => setList((l) => { const n = [...l]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n; })}>Move up</button><button type="button" className="link-btn" onClick={() => setList((l) => l.filter((x) => x.key !== q.key))}>Remove</button></div>
-          <details open={Boolean(q.guide)}><summary>Marking guide, only for teachers</summary><textarea rows={3} maxLength={3000} aria-label={`Marking guide for question ${i + 1}`} value={q.guide ?? ''} placeholder="What a full answer contains" onChange={(e) => edit(q.key, { guide: e.target.value })} /></details></li>)}</ol>
-        <div className="actions"><button type="button" className="btn small" onClick={() => add([{ text: '', marks: list.at(-1)?.marks ?? 5, guide: '', fresh: true }])}>{list.length ? 'Add another question' : 'Write a question'}</button><button type="button" className="btn small" disabled={!a && !who.course} onClick={() => setAi(true)}>Write with AI</button>{list.length > 0 && <b>{plural(list.length, 'question')}, {plural(total, 'mark')}</b>}</div></>}</fieldset>
-    {!a && !list.length && <Field label="Marks"><input name="max_marks" type="number" min={1} max={100} required defaultValue={20} /></Field>}<Field label="Due"><input name="due_at" type="datetime-local" required defaultValue={forInput(a?.due_at ?? due)} /></Field>
-    <label className="check"><input type="checkbox" name="allow_late" defaultChecked={a?.allow_late ?? true} />Accept late work. It is shown as late.</label>
-    <div className="form-foot"><button className="btn primary" disabled={busy || !who.ready}>{a ? 'Save assignment' : 'Set assignment'}</button><button type="button" className="link-btn" onClick={onClose}>Cancel</button></div></form>{ai && <DraftTasks courseId={a?.course_id ?? who.course.id} course={who.course} known={list.map((q) => q.text)} onClose={() => setAi(false)} onDone={(some) => { add(some); setAi(false); }} />}</Modal>;
+  return <Builder title={a ? 'Change this written work' : 'New written work'} steps={steps} at={at} go={setAt} ready={steps[at][1]} why={why} dirty={dirty} onClose={onClose} side={at === 1 && !whole && list.length > 0 && <b>{plural(list.length, 'question')}, {plural(total, 'mark')}</b>}
+      foot={<button type="button" className="btn primary" disabled={busy || !steps.slice(0, 3).every((s) => s[1])} onClick={save}>{busy ? 'Saving…' : a ? 'Save changes' : 'Set written work'}</button>}>
+    {at === 0 && <>{a ? <Field label="For"><input disabled value={`${a.code} ${a.course}${a.batch ? `, ${a.batch}` : ''}`} /></Field> : <AudienceFields a={who} />}<Field label="Title"><input maxLength={150} value={v.title} onChange={set('title')} placeholder="For example: Normal forms in your own words" /></Field>
+      {!a && course && <TopicField none topics={course.topics} value={topic} onChange={(t) => { setDirty(true); setTopics({ ...topics, [cid]: t }); }} />}</>}
+    {at === 1 && (fixed ? <p className="hint">Students have handed in work, so the questions can no longer change.</p> : <><div className="seg" role="group" aria-label="Kind">{[[false, 'Questions, one by one'], [true, 'One task']].map(([k, l]) => <button type="button" key={l} aria-pressed={whole === k} onClick={() => { setDirty(true); setWhole(k); }}>{l}</button>)}</div>
+      {whole ? <><Field label="The task" hint="Students answer with text, a file or a link."><textarea rows={8} maxLength={10000} value={v.body} onChange={set('body')} /></Field><Field label="Marks"><input type="number" min={1} max={100} value={v.max_marks} onChange={set('max_marks')} /></Field></>
+        : <><div className="add-questions"><button type="button" className="btn primary" onClick={() => add([{ text: '', marks: list.at(-1)?.marks ?? 5, guide: '', fresh: true }])}>{list.length ? 'Add another question' : 'Write a question'}</button><button type="button" className="btn" disabled={!course} onClick={() => setAi(true)}>Write with AI from a manual</button></div>
+          {list.length ? <div className="tasks"><ol>{list.map((q, i) => <li key={q.key}><textarea rows={3} maxLength={3000} aria-label={`Question ${i + 1}`} value={q.text} autoFocus={q.fresh} onChange={(e) => edit(q.key, { text: e.target.value })} />
+            <div className="task-row"><label>Marks <input type="number" min={0.5} max={100} step={0.5} value={q.marks} onChange={(e) => edit(q.key, { marks: e.target.value })} /></label><span className="grow" />
+              <button type="button" className="link-btn" disabled={!i} onClick={() => alter((l) => { const n = [...l]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n; })}>Move up</button><button type="button" className="link-btn" onClick={() => alter((l) => l.filter((x) => x.key !== q.key))}>Remove</button></div>
+            <details open={Boolean(q.guide)}><summary>Right answer or marking guide, only for teachers</summary><textarea rows={3} maxLength={3000} aria-label={`Marking guide for question ${i + 1}`} value={q.guide ?? ''} placeholder="What a full answer contains" onChange={(e) => edit(q.key, { guide: e.target.value })} /></details></li>)}</ol></div>
+            : <Empty>No question yet. Write the first one, or let AI draft some from your manual. Each question has its own marks.</Empty>}</>}</>)}
+    {at === 2 && <><Field label="Due"><input type="datetime-local" value={v.due_at} onChange={set('due_at')} /></Field><fieldset className="line-group"><legend>After that</legend><label className="check"><input type="checkbox" checked={v.allow_late} onChange={(e) => put({ allow_late: e.target.checked })} />Accept late work. It is shown as late.</label></fieldset>
+      {!whole && <Field label="Instructions"><textarea rows={3} maxLength={10000} value={v.body} onChange={set('body')} placeholder="You can leave this empty." /></Field>}</>}
+    {at === 3 && <><dl className="check-lines"><Line name="For" onEdit={a ? null : () => setAt(0)}>{!a && who.branch && <small>{who.branch}</small>}<b>{who.course.code} {who.course.title}</b>, {a ? a.batch ?? 'everyone in the course' : forWhom(who)}</Line><Line name="Title" onEdit={() => setAt(0)}>{v.title}</Line><Line name="Due" onEdit={() => setAt(2)}>{dateTime(v.due_at)}. {v.allow_late ? 'Late work is accepted and shown as late.' : 'Late work is not accepted.'}</Line>{v.body.trim() && <Line name={whole ? 'The task' : 'Instructions'} onEdit={() => setAt(whole ? 1 : 2)}><span className="work-text">{v.body}</span></Line>}</dl>
+      <h3>{whole ? `One task, ${plural(total, 'mark')}` : `${plural(asked.length, 'question')}, ${plural(total, 'mark')}`}</h3>
+      {asked.length > 0 && <ol className="q-list">{asked.map((q) => <li key={q.key}><p className="work-text">{q.text} <small>{plural(Number(q.marks), 'mark')}</small></p>{q.guide && <p className="muted work-text">Guide, not shown to students: {q.guide}</p>}</li>)}</ol>}</>}
+    {ai && course && <DraftTasks c={course} start={topicReady(topic) ? topic : undefined} known={list.map((q) => q.text)} onClose={() => setAi(false)} onDone={(some) => { add(some); setAi(false); }} />}
+  </Builder>;
 }
 /** Written questions from the AI go into the form, where the teacher changes, removes or keeps them. */
-function DraftTasks({ courseId, course, known, onClose, onDone }) {
-  const s = useLoad(`/courses/${courseId}`, { live: false }), c = course ?? s.data;
-  return <Modal wide title="Write questions with AI" onClose={onClose}>{c ? <DraftForm c={c} known={known} onClose={onClose} onDone={onDone} /> : <p className="loading">Loading…</p>}</Modal>;
-}
-function DraftForm({ c, known, onClose, onDone }) {
-  const [topic, setTopic] = useState(firstTopic(c));
+function DraftTasks({ c, start, known, onClose, onDone }) {
+  const [topic, setTopic] = useState(start ?? firstTopic(c));
   const [v, setV] = useState({ difficulty: 'medium', count: 3, marks: 5 });
   const [source, setSource] = useState({ source: '' });
   const [run, busy] = useAction();
@@ -81,14 +84,14 @@ function DraftForm({ c, known, onClose, onDone }) {
   const send = async (e) => {
     e.preventDefault(); e.stopPropagation();
     if (tooBig(source)) return toast('Files can be at most 4 MB.', true);
-    const r = await run(() => api(`/courses/${c.id}/assignments/draft`, { method: 'POST', body: aiBody({ ...v, ...topic, known: known.filter(Boolean).join('\n') }, source) }), (x) => `${plural(x.questions.length, 'question')} from ${x.generator}. Read them before you set the assignment.`);
+    const r = await run(() => api(`/courses/${c.id}/assignments/draft`, { method: 'POST', body: aiBody({ ...v, ...topic, known: known.filter(Boolean).join('\n') }, source) }), (x) => `${plural(x.questions.length, 'question')} from ${x.generator}. Read them before you set the work.`);
     if (r) onDone(r.questions);
   };
-  return <form onSubmit={send}><TopicField topics={c.topics} value={topic} onChange={setTopic} /><SourceField course={c} value={source} onChange={setSource} hint="Choose a manual or your notes to keep the questions inside what you taught." />
+  return <Modal wide title="Write questions with AI" onClose={onClose}><form onSubmit={send}><TopicField topics={c.topics} value={topic} onChange={setTopic} /><SourceField course={c} value={source} onChange={setSource} hint="Choose a manual or your notes to keep the questions inside what you taught." />
     <Field label="Difficulty"><select value={v.difficulty} onChange={set('difficulty')}>{LEVELS.map((l) => <option key={l}>{l}</option>)}</select></Field>
     <Field label="How many"><input type="number" min={1} max={15} required value={v.count} onChange={set('count')} /></Field><Field label="Marks for each"><input type="number" min={1} max={50} required value={v.marks} onChange={set('marks')} /></Field>
     <p className="muted">They go into your form, where you can change or remove them. Each comes with a marking guide that students never see.</p>
-    <div className="form-foot"><button className="btn primary" disabled={busy}>{busy ? 'Writing, up to a minute…' : 'Write the questions'}</button><button type="button" className="link-btn" onClick={onClose}>Cancel</button></div></form>;
+    <div className="form-foot"><button className="btn primary" disabled={busy}>{busy ? 'Writing, up to a minute…' : 'Write the questions'}</button><button type="button" className="link-btn" onClick={onClose}>Cancel</button></div></form></Modal>;
 }
 export function AssignmentPage() {
   const { id } = useParams();
@@ -96,12 +99,12 @@ export function AssignmentPage() {
   const staff = useUser().role !== 'student';
   const s = useLoad(`/assignments/${id}`, { progress: staff });
   const [edit, setEdit] = useState(false);
-  return <Load state={s} what="this assignment">{(a) => <><Title back={['/assignments', 'Assignments']} sub={<><Link to={`/courses/${a.course_id}?tab=work`}>{a.code} {a.course}</Link>{a.batch && `, section ${a.batch}`}{a.topic && `, about ${a.topic}`}. {plural(a.max_marks, 'mark')}. {late(a) ? 'Was due' : 'Due'} {dateTime(a.due_at)}.{!a.allow_late && ' Late work is not accepted.'}</>}
-      actions={staff && <><button className="btn" onClick={() => setEdit(true)}>Edit</button>{!a.students.some((x) => x.id) && <ConfirmButton className="btn danger-text" danger title="Delete this assignment?" text="Nobody has handed in work yet, so nothing is lost." yes="Delete assignment" onYes={async () => { await api(`/assignments/${id}`, { method: 'DELETE' }); go('/assignments'); }}>Delete</ConfirmButton>}</>}>{a.title}</Title>
+  return <Load state={s} what="this work">{(a) => <><Title back={['/assessments?kind=written', 'Written work']} sub={<><Link to={`/courses/${a.course_id}?tab=work`}>{a.code} {a.course}</Link>{a.batch && `, section ${a.batch}`}{a.topic && `, about ${a.topic}`}. {plural(a.max_marks, 'mark')}. {late(a) ? 'Was due' : 'Due'} {dateTime(a.due_at)}.{!a.allow_late && ' Late work is not accepted.'}</>}
+      actions={staff && <><button className="btn" onClick={() => setEdit(true)}>Edit</button>{!a.students.some((x) => x.id) && <ConfirmButton className="btn danger-text" danger title="Delete this written work?" text="Nobody has handed in work yet, so nothing is lost." yes="Delete it" onYes={async () => { await api(`/assignments/${id}`, { method: 'DELETE' }); go('/assessments?kind=written'); }}>Delete</ConfirmButton>}</>}>{a.title}</Title>
     {a.body && <section><h2>What to do</h2><p className="work-text">{a.body}</p></section>}
     {staff && a.questions.length > 0 && <section><h2>Questions</h2><ol className="tasks-list">{a.questions.map((q, i) => <li key={i}><p className="work-text"><b>{q.text}</b> <span className="muted">{plural(q.marks, 'mark')}</span></p>{q.guide && <details><summary>Marking guide</summary><p className="work-text">{q.guide}</p></details>}</li>)}</ol></section>}
     {staff ? <Marking a={a} reload={s.reload} /> : <HandIn a={a} reload={s.reload} />}
-    {edit && <AssignmentForm a={a} onClose={() => setEdit(false)} onDone={() => { setEdit(false); s.reload(); }} />}</>}</Load>;
+    {edit && <WorkBuilder a={a} onClose={() => setEdit(false)} onDone={() => { setEdit(false); s.reload(); }} />}</>}</Load>;
 }
 /** What a student handed in. `children` draws something under each question, such as the marks field. */
 const Work = ({ s, a, children }) => <>{a.questions.length > 0 && <ol className="tasks-list">{a.questions.map((q, i) => <li key={i}><p className="work-text"><b>{q.text}</b></p>{s.answers[i] ? <p className="work-text">{s.answers[i]}</p> : <p className="muted">No answer written.</p>}{children ? children(q, i) : s.points && <p><b>{num(s.points[i])}</b> of {plural(q.marks, 'mark')}</p>}</li>)}</ol>}{s.body && <p className="work-text">{s.body}</p>}{(s.link || s.file_name) && <p className="actions">{s.file_name && <a className="btn small" href={`/api/submissions/${s.id}/file`}>Download {s.file_name}</a>}{s.link && <a className="btn small" href={s.link} target="_blank" rel="noopener noreferrer nofollow">Open link</a>}</p>}</>;
@@ -117,7 +120,7 @@ function HandIn({ a, reload }) {
     if (await run(() => api(`/assignments/${a.id}/submit`, { method: 'POST', body: f }), 'Handed in')) { setOpen(false); reload(); }
   };
   if (m?.marked_at) return <><section><h2>Your marks</h2><p><b className="big-score">{num(m.marks)}<i>/{a.max_marks}</i></b></p>{m.feedback && <p className="work-text">{m.feedback}</p>}<p className="muted">Marked {dateTime(m.marked_at)}</p></section><section><h2>What you handed in</h2><Work s={m} a={a} /></section></>;
-  if (!m && late(a) && !a.allow_late) return <div className="notice bad"><p>The due date has passed, and this assignment does not take late work. Talk to your instructor.</p></div>;
+  if (!m && late(a) && !a.allow_late) return <div className="notice bad"><p>The due date has passed, and late work is not accepted here. Talk to your instructor.</p></div>;
   return <>{m && <section><h2>Handed in {dateTime(m.submitted_at)}{m.late && ', late'}</h2><Work s={m} a={a} />{!open && <button className="btn" onClick={() => setOpen(true)}>Replace it</button>}</section>}
     {open && <section><h2>{m ? 'Replace your work' : 'Hand in your work'}</h2><form onSubmit={send}>{a.questions.length > 0 && <ol className="tasks-list">{a.questions.map((q, i) => <li key={i}><Field label={<span className="work-text">{q.text} <small>{plural(q.marks, 'mark')}</small></span>}><textarea name={`q${i}`} rows={5} maxLength={20000} defaultValue={m?.answers[i]} /></Field></li>)}</ol>}<Field label={a.questions.length ? 'Anything else for your instructor' : 'Your answer'}><textarea name="body" rows={a.questions.length ? 2 : 7} maxLength={20000} defaultValue={m?.body} /></Field><div className="split even"><Field label="File" hint="PDF, TXT or MD, up to 4 MB"><input type="file" name="file" accept=".pdf,.txt,.md" /></Field><Field label="Link" hint="For example to your code"><input type="url" name="link" placeholder="https://" defaultValue={m?.link ?? ''} /></Field></div>
       {m && <p className="muted">The new version replaces the old one completely, including its file.</p>}<button className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Hand in'}</button> <span className="muted">{late(a) ? 'This will be shown as late.' : `Closes ${when(a.due_at)}. You can replace it until it is marked.`}</span></form></section>}</>;

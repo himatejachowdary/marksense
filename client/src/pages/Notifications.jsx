@@ -3,7 +3,7 @@ import { post, useLoad } from '../api.js';
 import { Empty, Load, Title } from '../ui.jsx';
 import { NoticeRow } from '../topbar.jsx';
 
-const GROUPS = [['', 'All', () => true], ['new', 'New', (n) => n.unread], ['tests', 'Tests and results', (n) => ['result', 'test', 'review', 'flag'].includes(n.kind)], ['class', 'Classes and assignments', (n) => ['class', 'work'].includes(n.kind)], ['courses', 'Courses', (n) => ['material', 'news', 'doubt'].includes(n.kind)], ['people', 'People', (n) => ['person', 'privacy'].includes(n.kind)]];
+const GROUPS = [['', 'All', () => true], ['new', 'New', (n) => n.unread], ['tests', 'Assessments and results', (n) => ['result', 'test', 'review', 'flag'].includes(n.kind)], ['class', 'Classes and written work', (n) => ['class', 'work'].includes(n.kind)], ['courses', 'Courses', (n) => ['material', 'news', 'doubt'].includes(n.kind)], ['people', 'People', (n) => ['person', 'privacy'].includes(n.kind)]];
 const dayName = (at) => { const d = new Date(at), t = new Date(), y = new Date(t - 864e5); return d.toDateString() === t.toDateString() ? 'Today' : d.toDateString() === y.toDateString() ? 'Yesterday' : d.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }); };
 export default function Notifications() {
   const s = useLoad('/me/notifications');

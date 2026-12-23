@@ -15,7 +15,7 @@ export default function Topbar({ user, theme, setTheme, onLogout }) {
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, []);
   return <div className="topbar">
-    <button className="find" aria-label="Search everything" onClick={() => setOpen(true)}><Search size={18} aria-hidden="true" /><span>Search courses, notes, tests, people</span><kbd>{mac ? '⌘' : 'Ctrl'} K</kbd></button>
+    <button className="find" aria-label="Search everything" onClick={() => setOpen(true)}><Search size={18} aria-hidden="true" /><span>Search courses, notes, assessments, people</span><kbd>{mac ? '⌘' : 'Ctrl'} K</kbd></button>
     {user.role === 'student' && <Streak />}
     <Notifications />
     <AccountMenu user={user} theme={theme} setTheme={setTheme} onLogout={onLogout} />
@@ -49,7 +49,7 @@ export function StreakWeek({ study }) {
   const days = WEEK.map((l, i) => { const d = monday + i * 864e5; return [l, have.has(new Date(d).toISOString().slice(0, 10)), d > today]; });
   return <p className="week" role="img" aria-label={`This week: ${days.filter((d) => d[1]).length} days with study`}>{days.map(([l, on, later], i) => <span key={i} className={`bubble ${on ? 'on' : ''} ${later ? 'later' : ''}`}>{l}</span>)}</p>;
 }
-export const StreakRules = () => <><p>A streak is the number of days in a row on which you studied. Any one of these counts:</p><ul className="counts"><li>handing in a test</li><li>answering a practice or review question</li><li>opening a course material for the first time</li></ul><p className="muted">Signing in alone does not count. A day ends at midnight, India time.</p></>;
+export const StreakRules = () => <><p>A streak is the number of days in a row on which you studied. Any one of these counts:</p><ul className="counts"><li>handing in an assessment</li><li>answering a practice or review question</li><li>opening a course material for the first time</li></ul><p className="muted">Signing in alone does not count. A day ends at midnight, India time.</p></>;
 function Streak() {
   const { data } = useLoad('/me/dashboard');
   if (!data) return null;
@@ -85,7 +85,7 @@ function Finder({ onClose }) {
     if (e.key === 'Enter' && list[at]) pick(list[at]);
   };
   return <dialog ref={ref} className="finder" aria-label="Search" onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => e.target === ref.current && onClose()}>
-    <div className="finder-in"><div className="finder-box"><Search size={20} aria-hidden="true" /><input autoFocus aria-label="Search courses, materials, tests" placeholder="Courses, materials, tests…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} role="combobox" aria-expanded={list.length > 0} aria-controls="found" aria-activedescendant={list[at] ? `found-${at}` : undefined} /><button className="btn small" onClick={onClose}>Close</button></div>
+    <div className="finder-in"><div className="finder-box"><Search size={20} aria-hidden="true" /><input autoFocus aria-label="Search courses, materials, assessments" placeholder="Courses, materials, assessments…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={key} role="combobox" aria-expanded={list.length > 0} aria-controls="found" aria-activedescendant={list[at] ? `found-${at}` : undefined} /><button className="btn small" onClick={onClose}>Close</button></div>
       <ul id="found" role="listbox">{list.map((x, i) => <li key={x.to} id={`found-${i}`} role="option" aria-selected={i === at} onMouseEnter={() => setAt(i)} onClick={() => pick(x)}><span className="tag">{x.kind}</span><b>{x.title}</b><small>{x.note}</small></li>)}</ul>
       {q.trim().length < 2 ? <p className="muted">Type at least two letters. The text inside notes is searched too.</p> : !list.length && !s.loading && <p className="muted">Nothing found for “{q}”.</p>}</div></dialog>;
 }

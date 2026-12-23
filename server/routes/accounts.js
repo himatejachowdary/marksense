@@ -112,6 +112,8 @@ async function sendLink(u, invitation) {
 /**
  * Where a chosen password is kept: with Firebase Authentication. Our own server keeps a hash only for addresses without a
  * mailbox of their own (demo accounts, an invented admin address), because Firebase sends its reset emails to that address.
+ * After "forgot password" the hash is here too: Firebase lets nobody but the account's owner replace a password it already has,
+ * and we have confirmed the owner by our own email.
  */
 async function keepPassword(u, password) {
   const uid = firebaseReady() && mailbox({ ...u, code_email: null }) === u.email ? await newAccount(u.email, password) : null;
@@ -136,9 +138,9 @@ open.post('/auth/forgot', forgotLimit, async (req, res) => {
   await human(captcha, 'forgot');
   const u = await one('select * from users where email=$1 and active', [email]);
   // Not awaited: a slower answer would give away that the address exists.
-  // Who has a password with Firebase gets Firebase's own email; only Firebase can change that password.
-  // Not so for an invented admin address: Firebase would write to that address, which may belong to a stranger.
-  if (u && !u.shared && !(u.firebase_uid && !u.linked_uid && firebaseReady()) && mailReady() && mailbox(u)) sendLink(u).catch((e) => console.error('reset email:', e.message));
+  // Our own email comes first: Firebase's comes from an address that mailboxes tend to file under spam. Without our mail
+  // service Firebase writes, but never to an invented admin address, which may belong to a stranger.
+  if (u && !u.shared && mailReady() && mailbox(u)) sendLink(u).then(() => console.log('reset email: handed to Brevo'), (e) => console.error('reset email:', e.message));
   else if (u && !u.password_hash && !u.linked_uid && firebaseReady()) await sendPasswordEmail(email, home(req)).catch((e) => console.error('reset email:', e.code ?? e.message));
   res.json({ ok: true });
 });

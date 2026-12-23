@@ -14,8 +14,8 @@ export default function Calendar() {
   const move = (n) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
   const start = new Date(month); start.setDate(1 - ((month.getDay() + 6) % 7)); // weeks begin on Monday
   const weeks = Math.ceil((((month.getDay() + 6) % 7) + new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()) / 7);
-  const link = (e) => (e.type === 'class' ? '/classes' : e.type === 'due' ? `/assignments/${e.id}` : user.role === 'student' ? '/tests' : `/assessments/${e.id}`);
-  return <><Title sub="Classes, assignments and tests" actions={<><a className="btn" href="/api/me/calendar.ics">Add to my calendar</a><button className="round" onClick={() => move(-1)} aria-label="Previous month"><ChevronLeft size={20} /></button><button className="btn" onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}>Today</button><button className="round" onClick={() => move(1)} aria-label="Next month"><ChevronRight size={20} /></button></>}>Calendar</Title>
+  const link = (e) => (e.type === 'class' ? '/classes' : e.type === 'due' ? `/assignments/${e.id}` : user.role === 'student' ? '/assessments' : `/assessments/${e.id}`);
+  return <><Title sub="Classes, assessments and written work" actions={<><a className="btn" href="/api/me/calendar.ics">Add to my calendar</a><button className="round" onClick={() => move(-1)} aria-label="Previous month"><ChevronLeft size={20} /></button><button className="btn" onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}>Today</button><button className="round" onClick={() => move(1)} aria-label="Next month"><ChevronRight size={20} /></button></>}>Calendar</Title>
     <Load state={s} what="the calendar">{(list) => {
       const events = {};
       for (const e of list) (events[key(new Date(e.at))] ??= []).push(e);

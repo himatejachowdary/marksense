@@ -110,8 +110,8 @@ export function watchClock() {
         const rows = await many(`select id, title, course_id, released, (select array_agg(batch_id) from assessment_batches x where x.assessment_id=assessment_state.id) as batches, opens_at > $1 and opens_at <= $2 as opened, closes_at > $1 and closes_at <= $2 as closed
           from assessment_state where status='published' and ((opens_at > $1 and opens_at <= $2) or (closes_at > $1 and closes_at <= $2))`, [from, now]);
         for (const a of rows) {
-          if (a.opened && !a.closed) await publish('test', { course: a.course_id, batches: a.batches, title: a.title, text: 'is open now', url: '/tests' });
-          if (a.closed) await publish(a.released ? 'result' : 'refresh', { course: a.course_id, batches: a.batches, title: a.title, text: 'results are out', url: '/tests' });
+          if (a.opened && !a.closed) await publish('test', { course: a.course_id, batches: a.batches, title: a.title, text: 'is open now', url: '/assessments' });
+          if (a.closed) await publish(a.released ? 'result' : 'refresh', { course: a.course_id, batches: a.batches, title: a.title, text: 'results are out', url: '/assessments' });
         }
       }
       from = now;

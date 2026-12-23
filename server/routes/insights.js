@@ -47,7 +47,7 @@ r.get('/reports/watch', staff, async (req, res) => {
       x.before != null && x.before - x.last >= SIGNS.fall && `Last test ${Math.round(x.before - x.last)} points under their usual`,
       x.attendance != null && x.attendance < SIGNS.attendance && `Attendance ${x.attendance}%`,
       x.missed >= SIGNS.missed && `Missed ${x.missed} tests`,
-      x.owed > 0 && `${x.owed} ${x.owed === 1 ? 'assignment' : 'assignments'} not handed in`,
+      x.owed > 0 && `${x.owed} ${x.owed === 1 ? 'piece' : 'pieces'} of written work not handed in`,
       quiet == null ? 'Has never studied here' : quiet >= SIGNS.quiet && `No study for ${quiet} days`].filter(Boolean);
     return { ...x, quiet, signs };
   }).filter((x) => x.signs.length).sort((a, b) => b.signs.length - a.signs.length || (a.average ?? 101) - (b.average ?? 101));
@@ -71,7 +71,7 @@ r.get('/reports/batches', staff, async (req, res) => {
       (select ${CAME('a')} from attendance a join class_sessions s on s.id=a.session_id join enrollments e on e.student_id=a.student_id and e.batch_id=b.id where s.course_id=c.id) as attendance,
       (select round(100.0*count(s.id)/nullif(count(*),0))::int from assignments a join enrollments e on e.batch_id=b.id left join submissions s on s.assignment_id=a.id and s.student_id=e.student_id where a.course_id=c.id and a.due_at < now() and (a.batch_id is null or a.batch_id=b.id)) as handed
     from batches b join courses c on c.id=b.course_id left join users u on u.id=b.instructor_id where ${MINE} and sees_batch($2, c.id, b.id) and ($5=0 or b.id=$5) and ($4='' or b.name ilike '%'||$4||'%' or c.title ilike '%'||$4||'%' or c.code ilike '%'||$4||'%') order by c.code, b.name`, [...p, f.search, f.batch]);
-  send(res, f, 'sections', ['Course', 'Section', 'Teacher', 'Students', 'Average %', 'Pass rate %', 'Attendance %', 'Assignments handed in %'], rows, (x) => [x.code, x.name, x.teacher ?? '', x.students, x.average ?? '', x.pass_rate ?? '', x.attendance ?? '', x.handed ?? '']);
+  send(res, f, 'sections', ['Course', 'Section', 'Teacher', 'Students', 'Average %', 'Pass rate %', 'Attendance %', 'Written work handed in %'], rows, (x) => [x.code, x.name, x.teacher ?? '', x.students, x.average ?? '', x.pass_rate ?? '', x.attendance ?? '', x.handed ?? '']);
 });
 
 /** Every topic of every course, hardest first: what to teach again. */

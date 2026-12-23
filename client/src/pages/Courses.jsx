@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, date, dateTime, plural, post, useDebounced, useLoad } from '../api.js';
-import { Avatar, ConfirmButton, Empty, Field, Load, Mark, Modal, Outcome, Phase, Tabs, Title, useAction, useToast } from '../ui.jsx';
+import { Avatar, ConfirmButton, Empty, Field, Load, Mark, Modal, Tabs, Title, useAction, useToast } from '../ui.jsx';
 import { FileText, Link2, StickyNote } from 'lucide-react';
 import { Meter } from '../charts.jsx';
 import { useUser } from '../session.jsx';
-import { StartButton } from './Student.jsx';
+
 import Questions from './Questions.jsx';
 import { DoubtList } from './Doubts.jsx';
 import Sections from './Sections.jsx';
@@ -13,6 +13,8 @@ import { SectionPicker, SectionSwitch, useSections } from '../sections.jsx';
 import Polls from './Polls.jsx';
 import { ClassList } from './Classes.jsx';
 import { AssignmentList } from './Assignments.jsx';
+import { StaffTests } from './Assessments.jsx';
+import { StudentTests } from './Tests.jsx';
 import { TopicField, firstTopic } from '../questions.jsx';
 
 export function CourseList() {
@@ -22,7 +24,7 @@ export function CourseList() {
   return <><Title>Courses</Title>
     <div className="filters"><input type="search" placeholder="Search courses" aria-label="Search courses" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
     <Load state={s} what="courses">{(list) => list.length ? <ul className="courses">{list.map((c) => <li key={c.id}><Link to={`/courses/${c.id}`}>
-      <span className="course-top"><span className="code-tile">{c.code}</span>{c.open_assessments > 0 && <small><b>{plural(c.open_assessments, 'open test')}</b></small>}</span><h2>{c.title}</h2><small>{user.role === 'instructor' && c.batches.length ? c.batches.map((b) => `${b.name} (${b.students})`).join(', ') : `${c.batches.length ? `${c.batches.map((b) => b.name).join(', ')} · ` : ''}${c.instructor_name ?? 'No instructor yet'}`}</small><p className="muted">{c.description}</p>
+      <span className="course-top"><span className="code-tile">{c.code}</span>{c.open_assessments > 0 && <small><b>{plural(c.open_assessments, 'open assessment')}</b></small>}</span><h2>{c.title}</h2><small>{user.role === 'instructor' && c.batches.length ? c.batches.map((b) => `${b.name} (${b.students})`).join(', ') : `${c.batches.length ? `${c.batches.map((b) => b.name).join(', ')} · ` : ''}${c.instructor_name ?? 'No instructor yet'}`}</small><p className="muted">{c.description}</p>
       <div className="course-low">{c.progress != null && <span className="done-line"><Meter wide pct={c.progress} label={`${c.progress}% done`} /><b>{c.progress}%</b></span>}
         <small>{user.role !== 'student' && `${plural(c.students, 'student')} · `}{plural(c.materials, 'material')}{c.pending_questions > 0 && <b className="fail"> · {plural(c.pending_questions, 'question')} to review</b>}{c.average != null && ` · average ${c.average}%`}</small><span className="open-book">{user.role !== 'student' ? 'Open course' : c.progress === 100 ? 'Read again' : c.progress ? 'Continue' : 'Start this course'} →</span></div></Link></li>)}</ul>
       : <Empty>{search ? `No course matches “${search}”.` : user.role === 'student' ? 'You are not enrolled in any course yet. Your admin adds you.' : user.role === 'admin' ? 'No courses yet. Add them under Courses in the menu.' : 'No courses are assigned to you yet. Your admin assigns them.'}</Empty>}</Load></>;
@@ -35,9 +37,9 @@ export function CoursePage() {
   const staff = user.role !== 'student';
   const s = useLoad(`/courses/${id}`);
   const tab = params.get('tab') || 'materials';
-  const items = (c) => [['materials', 'Materials'], ['classes', 'Classes'], ['work', 'Assignments'], ['assessments', 'Tests'], ['news', 'Announcements'], ['doubts', 'Doubts'], ['polls', 'Polls'], ...(staff ? [['questions', 'Question bank'], ...(c.batches.length ? [['sections', 'Sections']] : []), ['register', 'Register']] : [])];
+  const items = (c) => [['materials', 'Materials'], ['classes', 'Classes'], ['assessments', 'Assessments'], ['work', 'Written work'], ['news', 'Announcements'], ['doubts', 'Doubts'], ['polls', 'Polls'], ...(staff ? [['questions', 'Question bank'], ...(c.batches.length ? [['sections', 'Sections']] : []), ['register', 'Register']] : [])];
   return <Load state={s} what="this course">{(c) => { const next = c.materials.find((m) => m.read_pct < 100); return <>
-    <div className="course-head"><Title back={['/courses', 'Courses']} sub={`${c.code}${c.instructor_name && user.role !== 'instructor' ? `, taught by ${c.instructor_name}` : ''}${c.batches.length ? `. ${c.batches.length > 1 ? 'Sections' : 'Section'} ${c.batches.map((b) => b.name).join(', ')}` : ''}${c.department && user.role === 'admin' ? `. ${c.department}` : ''}`} actions={!staff && next && <Link className="btn primary" to={`/materials/${next.id}`}>{next.read_pct ? 'Continue' : 'Read next'}: {next.title}</Link>}>{c.title}</Title>{c.progress != null && <div className="course-done"><strong>{c.progress}%</strong><Meter wide pct={c.progress} label={`${c.progress}% done`} /><small>{staff ? 'of the work done, over the whole class' : 'done. Materials you read and tests you take count.'}</small></div>}</div>
+    <div className="course-head"><Title back={['/courses', 'Courses']} sub={`${c.code}${c.instructor_name && user.role !== 'instructor' ? `, taught by ${c.instructor_name}` : ''}${c.batches.length ? `. ${c.batches.length > 1 ? 'Sections' : 'Section'} ${c.batches.map((b) => b.name).join(', ')}` : ''}${c.department && user.role === 'admin' ? `. ${c.department}` : ''}`} actions={!staff && next && <Link className="btn primary" to={`/materials/${next.id}`}>{next.read_pct ? 'Continue' : 'Read next'}: {next.title}</Link>}>{c.title}</Title>{c.progress != null && <div className="course-done"><strong>{c.progress}%</strong><Meter wide pct={c.progress} label={`${c.progress}% done`} /><small>{staff ? 'of the work done, over the whole class' : 'done. Materials you read and assessments you take count.'}</small></div>}</div>
     {c.archived && <div className="notice"><p>This course is archived. You can read it, but not change it.</p></div>}
     <Tabs items={items(c)} value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} />
     {tab === 'materials' && <Materials course={c} staff={staff} reload={s.reload} />}
@@ -48,7 +50,7 @@ export function CoursePage() {
     {tab === 'sections' && staff && <Sections course={c} />}
     {tab === 'doubts' && <DoubtList course={c} />}
     {tab === 'questions' && staff && <Questions course={c} reload={s.reload} />}
-    {tab === 'assessments' && <Tests course={c} staff={staff} />}
+    {tab === 'assessments' && (staff ? <StaffTests course={c} /> : <StudentTests course={c} />)}
     {tab === 'register' && staff && <Register course={c} />}
   </>; }}</Load>;
 }
@@ -137,18 +139,6 @@ function TopicManager({ course, reload }) {
     <form className="inline" onSubmit={add}><input name="name" placeholder="New topic" aria-label="New topic" required /><button className="btn primary small" disabled={busy}>Add topic</button></form></Modal>}</>;
 }
 
-function Tests({ course, staff }) {
-  const s = useLoad(`/courses/${course.id}/assessments`);
-  const [show, setShow] = useState('');
-  return <Load state={s} what="tests">{(all) => {
-    const list = all.filter((a) => !show || a.phase === show);
-    return <><div className="filters"><label className="filter"><span>Show</span><select value={show} onChange={(e) => setShow(e.target.value)}><option value="">All tests</option>{staff && <option value="draft">Drafts</option>}<option value="scheduled">Scheduled</option><option value="open">Open</option><option value="closed">Closed</option></select></label><span className="grow" />{staff && <Link className="btn primary" to={`/courses/${course.id}/assessments/new`}>New test</Link>}</div>
-      {list.length ? <ul className="list">{list.map((a) => <li key={a.id}><div>{staff ? <Link to={a.phase === 'draft' ? `/assessments/${a.id}/edit` : `/assessments/${a.id}`}>{a.title}</Link> : <b>{a.title}</b>}
-        <small>{staff && a.sections && <b>{a.sections}. </b>}{plural(a.question_count, 'question')} · {a.duration_min} min · pass at {a.pass_pct}% · {a.phase === 'scheduled' ? `opens ${dateTime(a.opens_at)}` : a.phase === 'closed' ? `closed ${dateTime(a.closes_at)}` : `closes ${dateTime(a.closes_at)}`}{staff && a.phase !== 'draft' && ` · ${plural(a.submissions, 'submission')}${a.average != null ? `, average ${a.average}%` : ''}`}</small></div>
-        <span className="right">{staff ? <Phase a={a} /> : a.open_attempt || (a.tries_left > 0 && !a.used) ? <StartButton a={a} /> : a.submitted_at ? <>{a.pct != null ? <Outcome passed={a.passed} /> : <span className="muted">{a.voided ? 'Cancelled' : 'Handed in, waiting for results'}</span>}{a.attempt_id && a.pct != null && <Link className="btn small" to={`/results/${a.attempt_id}`}>{a.pct}%: see answers</Link>}{a.tries_left > 0 && <StartButton a={a} label="Try again" className="btn small" />}</> : <span className="muted">{a.phase === 'closed' ? 'Missed' : 'Not open yet'}</span>}</span></li>)}</ul> : <Empty>{staff ? 'No tests here. Approve a few questions, then build one.' : 'No tests here yet.'}</Empty>}</>;
-  }}</Load>;
-}
-
 function Register({ course }) {
   const [batch, setBatch] = useState('');
   const s = useLoad(`/courses/${course.id}/register?batch=${batch}`);
@@ -157,7 +147,7 @@ function Register({ course }) {
   return <Load state={s} what="the register">{(r) => {
     const rows = r.students.filter((x) => `${x.name} ${x.roll_no}`.toLowerCase().includes(search.toLowerCase()) && (!weak || Object.values(x.topics).some((p) => p < 50)));
     return <><div className="filters">{course.batches.length > 1 && <SectionSwitch list={course.batches} value={batch} onChange={setBatch} />}<input type="search" placeholder="Search name or roll number" aria-label="Search students" value={search} onChange={(e) => setSearch(e.target.value)} /><label className="check"><input type="checkbox" checked={weak} onChange={(e) => setWeak(e.target.checked)} />Only students with a topic below 50%</label></div>
-      <p className="muted">Percent of marks earned per topic, over all submitted tests. Anything below 50 is circled.</p>
+      <p className="muted">Percent of marks earned per topic, over all submitted assessments. Anything below 50 is circled.</p>
       {rows.length ? <div className="scroll"><table className="register"><thead><tr><th>Roll no.</th><th>Name</th>{r.topics.map((t) => <th key={t.id} className="n">{t.name}</th>)}<th className="n">Average</th></tr></thead>
         <tbody>{rows.map((x) => <tr key={x.id}><td className="code">{x.roll_no}</td><td><Link to={`/courses/${course.id}/students/${x.id}`}>{x.name}</Link>{x.section && !batch && <small>{x.section}</small>}</td>{r.topics.map((t) => <td key={t.id} className="n"><Mark pct={x.topics[t.id]} suffix="" /></td>)}<td className="n"><b>{x.average ?? '–'}</b></td></tr>)}</tbody>
         <tfoot><tr><td /><th>Whole class</th>{r.topics.map((t) => <td key={t.id} className="n"><Mark pct={t.pct} suffix="" /></td>)}<td /></tr></tfoot></table></div> : <Empty>{r.students.length ? 'No student matches.' : 'No students are enrolled yet. An admin can add them.'}</Empty>}</>;

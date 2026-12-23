@@ -41,6 +41,13 @@ r.get('/me/tests', student, async (req, res) => {
   await sweepExpired();
   res.json(await studentTests(req.user.id));
 });
+/** What was set for this student and not begun yet. The website shows each of these once, as a popup. */
+r.get('/me/new', student, async (req, res) => {
+  const tests = (await studentTests(req.user.id)).filter((a) => a.phase !== 'closed' && !a.used && a.allowed > 0);
+  const work = await many(`select a.id, a.title, a.max_marks, a.due_at, jsonb_array_length(a.questions) as question_count, c.code, c.title as course from assignments a join courses c on c.id=a.course_id
+    where not c.archived and a.due_at > now() and sees_course($1, c.id) and sees_batch($1, a.course_id, a.batch_id) and not exists (select 1 from submissions s where s.assignment_id=a.id and s.student_id=$1) order by a.due_at`, [req.user.id]);
+  res.json([...tests.reverse().map((a) => ({ ...a, kind: 'test', key: `test-${a.id}-${a.phase}` })), ...work.map((a) => ({ ...a, kind: 'work', key: `work-${a.id}` }))]);
+});
 r.get('/me/dashboard', student, async (req, res) => {
   await sweepExpired();
   const tests = await studentTests(req.user.id);

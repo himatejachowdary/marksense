@@ -122,7 +122,7 @@ tests/                 business rules, access, AI, accounts and invitations, and
 
 Nobody can register. An admin adds instructors, students and other admins, one by one or as a list pasted from a spreadsheet, and assigns their courses in the same step. There are two ways in:
 
-- **Email link:** they get a link to choose a password, which works once, for seven days. Brevo sends it, and Firebase Authentication keeps the password. "Forgot password" is then Firebase's own email. Without a Brevo key Firebase sends the invitation too.
+- **Email link:** they get a link to choose a password, which works once, for seven days. Brevo sends it, and Firebase Authentication keeps the password. "Forgot password?" goes the same way. Without a Brevo key Firebase sends both emails itself.
 - **First password:** the admin hands it over. The account can do nothing until the person replaces it.
 
 "Forgot password?" gives the same answer for known and unknown addresses, so it cannot be used to find out who has an account. A password change or reset signs out every other device. Changing somebody's email ends the old connection and sends a new invitation.
@@ -201,7 +201,7 @@ Sent with Brevo, in one plain layout. Fictional people never get any.
 | Sign-in code | every admin at every sign-in, and everyone who turned it on |
 | Invitation, password link, password changed, new device, address changed, account switched off or on | the person, always |
 | Added to a course or section; a new class to teach | the student; the instructor |
-| Test announced, results out, marks changed, new assignment, work marked, announcement | the students it is for, unless they turned course emails off |
+| Test announced, results out, marks changed, new written work, work marked, announcement | the students it is for, unless they turned course emails off |
 
 ### Changing marks
 An instructor can change the marks of one paper, with a reason. The student's open page shows the new marks at once, next to the old ones and the reason. Averages follow. Topic percentages stay as the answers were graded.
@@ -229,13 +229,15 @@ Also: search across everything (Ctrl K), dark mode, source check for AI question
 | Tool | What it does |
 |---|---|
 | Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and these have sections such as Alpha, Beta and Gamma. One main admin sees everything; a head of department manages only their own |
-| Who teaches what | An instructor is chosen for each subject **and** section, and sees only those students. Tests, assignments, polls and announcements go to one section, several or the whole course |
+| Who teaches what | An instructor is chosen for each subject **and** section, and sees only those students. Assessments, written work, polls and announcements go to one section, several or the whole course |
 | Classes and attendance | A timetable with a register for each class. Everyone starts as present, so only the exceptions are marked |
-| Assignments | Questions with their own marks and a marking guide only teachers see, written by hand or drafted by AI. Students answer each question or hand in a file, and the marks per question add up |
+| Setting an assessment | One window in four steps: for whom, questions, time and rules, check. The main admin picks the branch, then the course and its sections; an instructor starts at their own courses. Every question is shown with its right answer before anything is set |
+| Told at once | Students get a window on their open page when something new is set, and at their next visit if they were away. It never covers a running test and never holds an answer |
+| Written work | Questions with their own marks and a marking guide only teachers see, written by hand or drafted by AI. Students answer each question or hand in a file, and the marks per question add up |
 | Question papers | Paste a paper typed in Word: numbered questions, options A to D, and the answers after each question or as a key at the end. It is checked line by line before anything is saved |
 | Polls | A quick question to the class, with the count updating live |
 | Watch list | Students with a low average, low attendance or missed work, always with the reason |
-| Person page | One page with a student's courses, tests, attendance, assignments and study days |
+| Person page | One page with a student's courses, tests, attendance, written work and study days |
 | Admin | Changes for many people at once, a recycle bin, an activity log and a system page |
 | Reports | By test, student, watch list, attendance, batch, topic, instructor and single result, each with a CSV download |
 
@@ -264,7 +266,7 @@ The policies were written for this demonstration and are not legal advice.
 4. The quoted sentence is searched for in the material. If it is not there, the instructor sees a red warning.
 5. Drafts wait for review. In the test editor an approved draft goes straight into the test.
 
-For assignments the model writes open questions with marks and a marking guide. They land in the form, where the instructor changes them before anything is saved.
+For written work the model writes open questions with marks and a marking guide. They land in the form, where the instructor changes them before anything is saved.
 
 If the AI service is down or over its free limit, a simple rule-based drafter builds questions from definitions in the notes. It is **not** AI, and the interface labels its drafts "offline drafter". Material text is passed to the model as data with an instruction to ignore commands inside it, and a person always reviews the outcome.
 

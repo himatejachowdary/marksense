@@ -25,8 +25,8 @@ r.get('/search', async (req, res) => {
   res.json([
     ...courses.map((x) => ({ kind: 'Course', ...x, to: `/courses/${x.id}` })),
     ...materials.map((x) => ({ kind: 'Material', ...x, to: `/materials/${x.id}` })),
-    ...tests.map((x) => ({ kind: 'Test', ...x, to: !staff ? '/tests' : x.phase === 'draft' ? `/assessments/${x.id}/edit` : `/assessments/${x.id}` })),
-    ...work.map((x) => ({ kind: 'Assignment', ...x, to: `/assignments/${x.id}` })),
+    ...tests.map((x) => ({ kind: 'Test', ...x, to: !staff ? '/assessments' : x.phase === 'draft' ? `/assessments/${x.id}/edit` : `/assessments/${x.id}` })),
+    ...work.map((x) => ({ kind: 'Written work', ...x, to: `/assignments/${x.id}` })),
     ...people.map((x) => ({ kind: 'Student', ...x, to: `/courses/${x.course_id}/students/${x.id}` })),
   ].map(({ kind, title, note, to }) => ({ kind, title, note, to })));
 });
@@ -38,12 +38,12 @@ r.get('/me/notifications', async (req, res) => {
   const list = req.user.role === 'student' ? await many(
     `select * from (
        select 'result' as kind, s.title, 'Results are out' as text, '/results/' || t.id as "to", ${RELEASED_AT} as at from attempts t join assessment_state s on s.id=t.assessment_id where t.student_id=$1 and t.counts and s.released and s.course_id in (${MINE})
-       union all select 'test', s.title, 'Open now', '/tests', s.opens_at from assessment_state s where s.phase='open' and s.course_id in (${MINE}) and sees_test($1, s.id) and not exists (select 1 from attempts t where t.assessment_id=s.id and t.student_id=$1)
+       union all select 'test', s.title, 'Open now', '/assessments', s.opens_at from assessment_state s where s.phase='open' and s.course_id in (${MINE}) and sees_test($1, s.id) and not exists (select 1 from attempts t where t.assessment_id=s.id and t.student_id=$1)
        union all select 'flag', s.title, 'Your paper was cancelled: ' || coalesce(t.review_note, ''), '/results/' || t.id, l.at from attempts t join assessment_state s on s.id=t.assessment_id join lateral (select max(created_at) as at from activity where action='paper.cancelled' and user_id=t.reviewed_by) l on true where t.student_id=$1 and t.voided
        union all select 'material', m.title, 'New material', '/materials/' || m.id, m.created_at from materials m where m.course_id in (${MINE})
        union all select 'news', c.title, left(a.body, 140), '/courses/' || c.id || '?tab=news', a.created_at from announcements a join courses c on c.id=a.course_id where c.id in (${MINE}) and sees_batch($1, a.course_id, a.batch_id)
        union all select 'class', k.title, 'New class on ' || to_char(k.starts_at at time zone 'Asia/Kolkata', 'DD Mon, HH24:MI'), '/classes', k.created_at from class_sessions k join enrollments e on e.course_id=k.course_id and e.student_id=$1 where k.course_id in (${MINE}) and (k.batch_id is null or k.batch_id=e.batch_id) and k.starts_at > now()
-       union all select 'work', a.title, 'New assignment, due ' || to_char(a.due_at at time zone 'Asia/Kolkata', 'DD Mon'), '/assignments/' || a.id, a.created_at from assignments a join enrollments e on e.course_id=a.course_id and e.student_id=$1 where a.course_id in (${MINE}) and (a.batch_id is null or a.batch_id=e.batch_id)
+       union all select 'work', a.title, 'New written work, due ' || to_char(a.due_at at time zone 'Asia/Kolkata', 'DD Mon'), '/assignments/' || a.id, a.created_at from assignments a join enrollments e on e.course_id=a.course_id and e.student_id=$1 where a.course_id in (${MINE}) and (a.batch_id is null or a.batch_id=e.batch_id)
        union all select 'work', a.title, 'Your work was marked', '/assignments/' || a.id, s.marked_at from submissions s join assignments a on a.id=s.assignment_id where s.student_id=$1 and s.marked_at is not null and a.course_id in (${MINE})
        union all select 'doubt', d.title, coalesce(u.name, 'Someone') || ' replied to your doubt', '/doubts/' || d.id, x.created_at from doubt_replies x join doubts d on d.id=x.doubt_id left join users u on u.id=x.author_id where d.author_id=$1 and x.author_id is distinct from $1 and d.course_id in (${MINE})
      ) x where at ${since} order by at desc limit 60`, p)

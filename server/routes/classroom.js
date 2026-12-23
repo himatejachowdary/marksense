@@ -6,9 +6,9 @@ import { BatchIds, check, courseFor, fail, id, targets, text } from '../http.js'
 import { progress, publish } from '../live.js';
 import { generateTasks } from '../ai.js';
 import { readUpload, upload } from '../upload.js';
-import { AiIn, aiSource } from './questions.js';
+import { AiIn, aiSource, topicIn } from './questions.js';
 
-// Everything around the lesson: sections, classes with attendance, assignments and polls.
+// Everything around the lesson: sections, classes with attendance, written work and polls. (The tables and addresses say "assignments"; people read "written work".)
 const r = Router();
 const staff = allow('admin', 'instructor'), student = allow('student');
 const Search = z.object({ course: z.string().max(12).default('') });
@@ -98,12 +98,12 @@ r.put('/classes/:id/attendance', staff, async (req, res) => {
   res.json({ ok: true });
 });
 
-// ---- assignments ----
-/** The questions of an assignment, each with its own marks. `guide` says what a full answer contains; students never see it. */
+// ---- written work ----
+/** The questions of written work, each with its own marks. `guide` says what a full answer contains; students never see it. */
 const Tasks = z.array(z.object({ text: text(3000), marks: z.number().min(0.5).max(100), guide: z.string().trim().max(3000).default('') })).max(30, 'can be at most 30');
 const total = (list) => list.reduce((n, q) => n + q.marks, 0);
-const fits = (list) => { const n = total(list); return Number.isInteger(n) && n <= 100 ? n : fail(400, n > 100 ? `The questions have ${n} marks together. An assignment can have at most 100.` : 'The marks of all questions together must be a whole number.'); };
-const Assignment = z.object({ title: text(150), body: z.string().trim().max(10_000).default(''), questions: Tasks.default([]), max_marks: z.number().int().min(1).max(100).default(20), due_at: z.coerce.date(), batch_ids: BatchIds, topic_id: z.number().int().nullable().default(null), allow_late: z.boolean().default(true) });
+const fits = (list) => { const n = total(list); return Number.isInteger(n) && n <= 100 ? n : fail(400, n > 100 ? `The questions have ${n} marks together. Written work can have at most 100.` : 'The marks of all questions together must be a whole number.'); };
+const Assignment = z.object({ title: text(150), body: z.string().trim().max(10_000).default(''), questions: Tasks.default([]), max_marks: z.number().int().min(1).max(100).default(20), due_at: z.coerce.date(), batch_ids: BatchIds, topic_id: z.number().int().nullable().default(null), topic: z.string().trim().max(100).default(''), allow_late: z.boolean().default(true) });
 r.get('/assignments', async (req, res) => {
   res.json(await many(`select a.id, a.title, a.max_marks, a.due_at, a.allow_late, a.course_id, c.code, c.title as course, b.name as batch, tp.name as topic, x.submitted_at, x.marks, x.marked_at,
       case when $2 <> 'student' then ${EXPECTED('a')} end as expected,
@@ -117,14 +117,15 @@ r.post('/courses/:id/assignments', staff, async (req, res) => {
   const c = await courseFor(req.user, req.params.id, { write: true });
   const b = check(Assignment, req.body);
   const to = targets(c, b.batch_ids);
-  if (b.topic_id && !(await one('select 1 from topics where id=$1 and course_id=$2', [b.topic_id, c.id]))) fail(400, 'Choose a topic of this course.');
   if (+b.due_at < Date.now()) fail(400, 'The due date must be in the future.');
+  if (!b.questions.length && !b.body) fail(400, 'Add a question, or describe the task.');
   const marks = b.questions.length ? fits(b.questions) : b.max_marks;
-  // One assignment per section, so that each section keeps its own work and marks.
+  if (b.topic_id || b.topic) b.topic_id = (await topicIn(c.id, b)).id;
+  // One piece of work per section, so that each section keeps its own work and marks.
   const made = await many('insert into assignments (course_id, batch_id, topic_id, title, body, max_marks, due_at, allow_late, created_by, questions) select $1, unnest($2::int[]), $3,$4,$5,$6,$7::timestamptz,$8,$9,$10::jsonb returning id, batch_id', [c.id, to, b.topic_id, b.title, b.body, marks, b.due_at, b.allow_late, req.user.id, JSON.stringify(b.questions)]);
   await log(req.user.id, 'work.create', `${c.code}: ${b.title}`);
-  for (const a of made) publish('work', { course: c.id, batches: [a.batch_id], by: req.user.id, title: b.title, text: 'is a new assignment', url: `/assignments/${a.id}`,
-    mail: { subject: `New assignment: ${b.title}`, lines: [`${c.title} (${c.code})`, `Due ${b.due_at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}, ${marks} marks`], button: ['Open the assignment', `/assignments/${a.id}`] } });
+  for (const a of made) publish('work', { course: c.id, batches: [a.batch_id], by: req.user.id, title: b.title, text: 'is new written work', url: `/assignments/${a.id}`,
+    mail: { subject: `New written work: ${b.title}`, lines: [`${c.title} (${c.code})`, `Due ${b.due_at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}, ${marks} marks`], button: ['Open it', `/assignments/${a.id}`] } });
   res.status(201).json({ id: made[0].id, made: made.length });
 });
 r.get('/assignments/:id', async (req, res) => {
@@ -167,7 +168,7 @@ r.post('/assignments/:id/submit', student, upload.single('file'), async (req, re
   const b = check(z.object({ body: z.string().trim().max(20_000).default(''), link: Link, answers: z.preprocess((v) => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch { return null; } }, z.array(z.string().trim().max(20_000)).max(30).default([])) }), req.body);
   const answers = row.questions.map((_q, i) => b.answers[i] ?? '');
   if (!b.body && !b.link && !req.file && !answers.some(Boolean)) fail(400, 'Write an answer, add a link or choose a file.');
-  if (Date.now() > +row.due_at && !row.allow_late) fail(409, 'The due date has passed, and this assignment does not take late work.');
+  if (Date.now() > +row.due_at && !row.allow_late) fail(409, 'The due date has passed, and late work is not accepted here.');
   const f = req.file ? await readUpload(req.file) : null;
   // A new version replaces the old one until the work is marked.
   const s = await one(`insert into submissions (assignment_id, student_id, body, link, file_name, mime, file_data, answers) values ($1,$2,$3,$4,$5,$6,$7,$8)
@@ -202,7 +203,7 @@ r.post('/submissions/:id/mark', staff, async (req, res) => {
   await one('update submissions set marks=$2, feedback=$3, marked_by=$4, marked_at=now(), points=$5 where id=$1 returning id', [s.id, b.marks, b.feedback, req.user.id, b.points && JSON.stringify(b.points)]);
   await log(req.user.id, 'work.mark', s.title);
   publish('work', { to: { user: s.student_id }, by: req.user.id, title: s.title, text: 'was marked', url: `/assignments/${s.assignment_id}`,
-    mail: { subject: `Your work was marked: ${s.title}`, lines: ['The marks and the feedback of your instructor are on the assignment page.'], button: ['See my marks', `/assignments/${s.assignment_id}`] } });
+    mail: { subject: `Your work was marked: ${s.title}`, lines: ['The marks and the feedback of your instructor are on its page.'], button: ['See my marks', `/assignments/${s.assignment_id}`] } });
   res.json({ ok: true });
 });
 

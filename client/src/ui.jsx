@@ -98,7 +98,7 @@ export function StudyDays({ study }) {
   const cells = Array.from({ length: 77 + weekday + 1 }, (_, i) => new Date(today - (76 + weekday + 1 - i) * 864e5));
   const active = cells.filter((d) => by[d.toISOString().slice(0, 10)]).length;
   return <figure className="days"><div role="img" aria-label={`Studied on ${active} of the last ${cells.length} days`}>{cells.map((d) => { const k = d.toISOString().slice(0, 10), n = by[k] ?? 0; return <span key={k} className={`d${Math.min(3, Math.ceil(n / 2))}`} title={`${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}: ${n ? `${n} ${n === 1 ? 'activity' : 'activities'}` : 'no study'}`} />; })}</div>
-    <figcaption>Studied on {active} of the last {cells.length} days. Tests, practice and new reading count.</figcaption></figure>;
+    <figcaption>Studied on {active} of the last {cells.length} days. Assessments, practice and new reading count.</figcaption></figure>;
 }
 /** Topic percentages as bars. The line at 50 is where recommendations begin. */
 export function TopicBars({ rows, linkFor }) {
@@ -125,7 +125,7 @@ export function Trend({ results }) {
     {pts.map(([a, b], i) => <g key={i} onMouseEnter={() => setOn(i)} onMouseLeave={() => setOn(null)}><circle cx={a} cy={b} r="16" fill="transparent" /><circle cx={a} cy={b} r={on === i ? 6 : 4.5} className="dot" /></g>)}
     <text x={x(0)} y={H - 6}>{new Date(results[0].submitted_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</text>
     <text x={W - R} y={H - 6} textAnchor="end">{new Date(results.at(-1).submitted_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</text>
-  </svg><figcaption>{on == null ? 'Percentage in each released test, oldest first' : `${results[on].title}: ${results[on].pct}%`}</figcaption></figure>;
+  </svg><figcaption>{on == null ? 'Percentage in each released assessment, oldest first' : `${results[on].title}: ${results[on].pct}%`}</figcaption></figure>;
 }
 export function Bands({ bands }) {
   const max = Math.max(...bands, 1);
