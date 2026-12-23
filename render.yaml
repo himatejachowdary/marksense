@@ -30,6 +30,9 @@ services:
         generateValue: true
       - key: ADMIN_EMAIL
         value: admin@marksense.com
+      # The admin's account in Firebase Authentication. Its password is only there. The id is no secret.
+      - key: ADMIN_FIREBASE_UID
+        value: kWBXpP0B7NYiNp1K5GlFzO4zr0y1
       # The same Brevo account as an earlier project in this workspace. No secret stands in this file.
       - key: BREVO_API_KEY
         fromService:
