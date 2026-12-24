@@ -78,6 +78,7 @@ export async function seedDemo(c) {
   const section = (d, n) => sections.find((x) => x.department_id === dept(d) && x.name === n);
   const students = await insert('users', ['name', 'email', 'role', 'roll_no', 'password_hash', 'shared', 'extra_time_pct', 'demo', 'department_id', 'section_id'],
     COLLEGE.flatMap((d) => { let no = 101; return Object.entries(d.sections).flatMap(([sec, names]) => names.map((n) => [n, at_(n === 'Ishaan Verma' ? 'student' : n.split(' ')[0].toLowerCase()), 'student', `${d.roll}${no++}`, hash, n === 'Ishaan Verma', n === 'Lakshmi Iyer' ? 25 : 0, true, dept(d), section(d, sec).id])); }));
+  await c.query('update users set created_at=$1 where demo', [at(-120)]); // before the first class
 
   for (const [ci, { d, k }] of COLLEGE.flatMap((d) => d.courses.map((k) => ({ d, k }))).entries()) {
     const src = COURSES.find((x) => x.code === k.from);

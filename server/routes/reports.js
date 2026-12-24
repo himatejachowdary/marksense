@@ -124,8 +124,8 @@ r.get('/reports/students', staff, async (req, res) => {
     `with mine as (select id from courses c where not c.archived and $1::text is not null and sees_course($2, c.id) and ($3='' or c.id::text=$3)),
        enrollments as (select e.* from public.enrollments e where e.course_id in (select id from mine) and sees_seat($2, e.course_id, e.student_id, $6))
      select u.id, u.name, u.roll_no, (select min(e.course_id) from enrollments e where e.student_id=u.id) as course_id, ${SECTION},
-       (select count(*)::int from assessment_state s join enrollments e on e.course_id=s.course_id and e.student_id=u.id and test_for(s.id, e.batch_id) where s.phase='closed' and s.course_id in (select id from mine)) as tests,
-       (select count(*)::int from assessment_state s join enrollments e on e.course_id=s.course_id and e.student_id=u.id and test_for(s.id, e.batch_id) where s.phase='closed' and s.course_id in (select id from mine)
+       (select count(*)::int from assessment_state s join enrollments e on e.course_id=s.course_id and e.student_id=u.id and test_for(s.id, e.batch_id) where s.phase='closed' and s.closes_at > u.created_at and s.course_id in (select id from mine)) as tests,
+       (select count(*)::int from assessment_state s join enrollments e on e.course_id=s.course_id and e.student_id=u.id and test_for(s.id, e.batch_id) where s.phase='closed' and s.closes_at > u.created_at and s.course_id in (select id from mine)
           and not exists (select 1 from attempts t where t.assessment_id=s.id and t.student_id=u.id)) as missed,
        (select round(avg(t.pct)::numeric,1)::float8 from attempts t join assessments a on a.id=t.assessment_id where t.student_id=u.id and t.counts and t.submitted_at is not null and a.course_id in (select e.course_id from enrollments e where e.student_id=u.id)) as average,
        (select count(*)::int from (select 1 from topic_scores ts where ts.student_id=u.id and ts.course_id in (select e.course_id from enrollments e where e.student_id=u.id) group by ts.topic_id having 100.0*sum(earned)/sum(marks) < 50) w) as weak,

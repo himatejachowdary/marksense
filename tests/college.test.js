@@ -135,3 +135,14 @@ test('an admin can teach: the classes stay when an instructor becomes the head, 
   assert.equal((await main.patch(`/admin/users/${teacher.id}`, { role: 'instructor', department_id: DS.id })).status, 200);
   assert.deepEqual(await t.many('select course_id, section_id from batches where instructor_id=$1 order by id', [teacher.id]), his);
 });
+
+test('somebody who joins late has missed nothing yet', async () => {
+  const of = async (id, name) => ((d) => (d.rows ?? d).find((x) => x.id === id))((await main.get(`/reports/${name}`)).data);
+  assert.ok((await main.get('/reports/watch')).data.some((x) => x.missed > 0), 'the sample students did miss some');
+  assert.equal((await main.post('/admin/users', { name: 'Late Comer', email: 'late@x.test', role: 'student', roll_no: '24DS900', password: 'long-enough-1', department_id: (await t.one("select id from departments where code='DS'")).id, section_id: S.Alpha.id })).status, 201);
+  const { id } = await t.one("select id from users where email='late@x.test'");
+  assert.equal(await of(id, 'watch'), undefined);
+  const row = await of(id, 'students');
+  assert.equal(row.tests, 0); assert.equal(row.missed, 0);
+  assert.ok((await main.get(`/admin/users/${id}/profile`)).data.courses.every((c) => c.due === 0));
+});

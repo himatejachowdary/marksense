@@ -25,7 +25,7 @@ const base = async (req) => { const f = await picked(check(Filters, req.query));
 export const SIGNS = { marks: 50, fall: 15, attendance: 75, missed: 2, quiet: 10 };
 /**
  * Students who may be drifting away. Every reason is a plain rule on stored records, written out next to the name,
- * so a teacher can disagree with it. There is no hidden score.
+ * so a teacher can disagree with it. There is no hidden score. What closed before somebody joined is not held against them.
  */
 r.get('/reports/watch', staff, async (req, res) => {
   const [f, p] = await base(req);
@@ -35,10 +35,11 @@ r.get('/reports/watch', staff, async (req, res) => {
       (select round(avg(pct)::numeric,1)::float8 from papers x where x.student_id=u.id) as average,
       (select pct from papers x where x.student_id=u.id and k=1) as last, (select round(avg(pct)::numeric,1)::float8 from papers x where x.student_id=u.id and k > 1) as before,
       (select ${CAME('a')} from attendance a join class_sessions s on s.id=a.session_id where a.student_id=u.id and s.course_id in (select e.course_id from enrollments e where e.student_id=u.id)) as attendance,
-      (select count(*)::int from assessment_state s join enrollments e on e.course_id=s.course_id and e.student_id=u.id and test_for(s.id, e.batch_id) where s.phase='closed' and s.course_id in (select id from mine) and not exists (select 1 from attempts t where t.assessment_id=s.id and t.student_id=u.id)) as missed,
-      (select count(*)::int from assignments a join enrollments e on e.course_id=a.course_id and e.student_id=u.id and (a.batch_id is null or a.batch_id=e.batch_id) where a.due_at < now() and a.course_id in (select id from mine) and not exists (select 1 from submissions s where s.assignment_id=a.id and s.student_id=u.id)) as owed
+      (select count(*)::int from assessment_state s join enrollments e on e.course_id=s.course_id and e.student_id=u.id and test_for(s.id, e.batch_id) where s.phase='closed' and s.closes_at > u.created_at and s.course_id in (select id from mine) and not exists (select 1 from attempts t where t.assessment_id=s.id and t.student_id=u.id)) as missed,
+      (select count(*)::int from assignments a join enrollments e on e.course_id=a.course_id and e.student_id=u.id and (a.batch_id is null or a.batch_id=e.batch_id) where a.due_at < now() and a.due_at > u.created_at and a.course_id in (select id from mine) and not exists (select 1 from submissions s where s.assignment_id=a.id and s.student_id=u.id)) as owed,
+      u.created_at > now() - make_interval(days => $7) as is_new
     from users u where u.role='student' and u.active and (u.demo or not $4) and ($5='' or u.name ilike '%'||$5||'%' or u.roll_no ilike '%'||$5||'%')
-      and exists (select 1 from enrollments e where e.student_id=u.id and e.course_id in (select id from mine)) order by u.roll_no limit 2000`, [...p, req.user.shared, f.search, f.batch]);
+      and exists (select 1 from enrollments e where e.student_id=u.id and e.course_id in (select id from mine)) order by u.roll_no limit 2000`, [...p, req.user.shared, f.search, f.batch, SIGNS.quiet]);
   const study = await studyOf(rows.map((x) => x.id));
   const list = rows.map((x) => {
     const s = study.get(x.id), last = s.days.at(-1)?.day, quiet = last ? Math.round((Date.parse(s.today) - Date.parse(last)) / 864e5) : null;
@@ -48,7 +49,7 @@ r.get('/reports/watch', staff, async (req, res) => {
       x.attendance != null && x.attendance < SIGNS.attendance && `Attendance ${x.attendance}%`,
       x.missed >= SIGNS.missed && `Missed ${x.missed} tests`,
       x.owed > 0 && `${x.owed} ${x.owed === 1 ? 'piece' : 'pieces'} of written work not handed in`,
-      quiet == null ? 'Has never studied here' : quiet >= SIGNS.quiet && `No study for ${quiet} days`].filter(Boolean);
+      quiet == null ? !x.is_new && 'Has never studied here' : quiet >= SIGNS.quiet && `No study for ${quiet} days`].filter(Boolean);
     return { ...x, quiet, signs };
   }).filter((x) => x.signs.length).sort((a, b) => b.signs.length - a.signs.length || (a.average ?? 101) - (b.average ?? 101));
   send(res, f, 'watch-list', ['Roll number', 'Name', 'Section', 'Signs', 'Average %', 'Attendance %', 'Reasons'], list, (x) => [x.roll_no, x.name, x.section ?? '', x.signs.length, x.average ?? '', x.attendance ?? '', x.signs.join('; ')]);
@@ -118,7 +119,7 @@ r.get('/admin/users/:id/profile', admin, async (req, res) => {
   if (u.role === 'student') {
     out.courses = await many(`select c.id, c.code, c.title, b.name as batch, (select round(avg(t.pct)::numeric,1)::float8 from attempts t join assessments a on a.id=t.assessment_id where a.course_id=c.id and t.student_id=$1 and t.counts and t.submitted_at is not null) as average,
         (select ${CAME('x')} from attendance x join class_sessions s on s.id=x.session_id where x.student_id=$1 and s.course_id=c.id) as attendance,
-        (select count(*)::int from assignments a where a.course_id=c.id and (a.batch_id is null or a.batch_id=e.batch_id) and a.due_at < now()) as due, (select count(*)::int from submissions s join assignments a on a.id=s.assignment_id where s.student_id=$1 and a.course_id=c.id and a.due_at < now()) as handed
+        (select count(*)::int from assignments a where a.course_id=c.id and (a.batch_id is null or a.batch_id=e.batch_id) and a.due_at < now() and (a.due_at > (select created_at from users where id=$1) or exists (select 1 from submissions s where s.assignment_id=a.id and s.student_id=$1))) as due, (select count(*)::int from submissions s join assignments a on a.id=s.assignment_id where s.student_id=$1 and a.course_id=c.id and a.due_at < now()) as handed
       from enrollments e join courses c on c.id=e.course_id left join batches b on b.id=e.batch_id where e.student_id=$1 and not c.archived order by c.code`, p);
     out.papers = await many('select t.id, a.title, c.code, t.pct, t.passed, t.submitted_at from attempts t join assessments a on a.id=t.assessment_id join courses c on c.id=a.course_id where t.student_id=$1 and t.counts and t.submitted_at is not null order by t.submitted_at', p);
     out.study = (await studyOf(p)).get(u.id);
