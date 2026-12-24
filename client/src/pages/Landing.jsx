@@ -1,24 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CalendarCheck, ChartNoAxesColumn, Check, Eye, FileText, Sparkles } from 'lucide-react';
-import { api, LETTERS } from '../api.js';
+import { api, demoHere, demoUrl, LETTERS, wakeDemo } from '../api.js';
 import { Logo } from '../session.jsx';
 import { AUTHOR } from '../site.js';
 import ClassLines from '../lines.jsx';
 import { CodeForm } from './Certificate.jsx';
 
+/** A sample college to walk through, without an account. It opens on a page where you choose a role. */
+const TryDemo = ({ children = 'Try demo', ...p }) => (demoHere ? <Link to={demoUrl} {...p}>{children}</Link> : <a href={demoUrl} {...p}>{children}</a>);
+
 export default function Landing() {
   const [contact, setContact] = useState(null);
-  useEffect(() => { document.title = 'Marksense: know what to teach next'; api('/auth/config').then((c) => setContact(c.contact), () => {}); }, []);
+  useEffect(() => { wakeDemo(); document.title = 'Marksense: know what to teach next'; api('/auth/config').then((c) => setContact(c.contact), () => {}); }, []);
   return <div className="land">
     <a className="skip" href="#main">Skip to content</a>
-    <header className="land-top"><Link to="/" aria-label="Marksense home"><Logo /></Link><nav aria-label="Page"><a href="#product">Product</a><a href="#tests">Tests</a><a href="#college">Departments</a><a href="#roles">Roles</a><a href="#features">Features</a><a href="#faq">Questions</a></nav><span className="land-in"><Link className="btn primary" to="/login">Open Marksense</Link></span></header>
+    <header className="land-top"><Link to="/" aria-label="Marksense home"><Logo /></Link><nav aria-label="Page"><a href="#product">Product</a><a href="#tests">Tests</a><a href="#college">Departments</a><a href="#roles">Roles</a><a href="#features">Features</a><a href="#faq">Questions</a></nav><span className="land-in"><TryDemo className="btn land-demo" /><Link className="btn primary" to="/login">Login</Link></span></header>
 
     <section className="hero" id="main">
       <p className="mint-label">Learning analytics for colleges</p>
       <h1>Know what to teach next, <br />not just who passed</h1>
       <p className="hero-sub">Marksense runs your classes, written work and timed assessments. It marks every paper at once, and shows each student the topic to study next, section by section.</p>
-      <div className="actions"><a className="btn primary big-btn" href="#try">Take a sample test <ArrowRight size={18} aria-hidden="true" /></a><Link className="btn big-btn" to="/login">Sign in</Link></div>
+      <div className="actions"><TryDemo className="btn primary big-btn">Try demo <ArrowRight size={18} aria-hidden="true" /></TryDemo><a className="btn big-btn" href="#try">Take a sample test</a></div>
+      <p className="hero-note">Look around a sample college as admin, instructor or student. No account needed.</p>
       <ProductWindow />
     </section>
 
@@ -48,10 +52,10 @@ export default function Landing() {
       ['What if a student needs more time?', 'An admin can give a student 25, 50 or 100 per cent more time in every test. During a test, the instructor can add minutes for one person from the live view.'],
       ['What happens to my data?', <>You can download it or ask for its deletion on your account page. The <Link to="/privacy">privacy notice</Link> lists everything that is stored.</>]].map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div></section>
 
-    <section className="land-end"><h2>Your next lesson is in the last test</h2><p>Sign in with the account your college gave you.</p><div className="actions"><Link className="btn primary big-btn" to="/login">Sign in</Link></div></section>
+    <section className="land-end"><h2>Your next lesson is in the last test</h2><p>Sign in with the account your college gave you.</p><div className="actions"><Link className="btn primary big-btn" to="/login">Sign in</Link><TryDemo className="btn big-btn" /></div></section>
     <footer className="land-foot"><div className="foot-in"><div><Logo /><p>Know what to teach next, not just who passed.</p></div>
       <nav aria-label="Product"><b>Product</b><a href="#product">Overview</a><a href="#features">Features</a><a href="#tests">Fair tests</a><Link to="/verify">Check a certificate</Link></nav>
-      <nav aria-label="Your college"><b>College</b><a href="#college">Departments and sections</a><a href="#roles">Roles</a><Link to="/login">Sign in</Link></nav>
+      <nav aria-label="Your college"><b>College</b><a href="#college">Departments and sections</a><a href="#roles">Roles</a><TryDemo /><Link to="/login">Sign in</Link></nav>
       <nav aria-label="Policies"><b>Policies</b><Link to="/privacy">Privacy</Link><Link to="/terms">Terms and refunds</Link><Link to="/cookies">Cookies</Link>{contact && <a href={`mailto:${contact}`}>Contact</a>}</nav></div>
       <p className="foot-line"><span>A demonstration project. All people and results in it are fictional.</span>{AUTHOR.name && <span>Designed and built by {AUTHOR.url ? <a href={AUTHOR.url}>{AUTHOR.name}</a> : AUTHOR.name}, {AUTHOR.role.toLowerCase()}</span>}</p></footer>
   </div>;

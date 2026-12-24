@@ -5,7 +5,7 @@ import '@fontsource-variable/host-grotesk/index.css';
 import '@fontsource-variable/azeret-mono/index.css';
 import './styles.css';
 import './public.css';
-import { apart, api, forget, keepUser, lastUser, post, stranger } from './api.js';
+import { apart, api, demoHere, demoSite, demoUrl, forget, keepUser, lastUser, post, stranger } from './api.js';
 import { Logo } from './session.jsx';
 import { ToastHost, Waking } from './ui.jsx';
 import { Elsewhere, Oops, Safety } from './pages/Oops.jsx';
@@ -13,6 +13,7 @@ import { SmoothScroll } from './scroll.jsx';
 import Legal from './pages/Legal.jsx';
 import Landing from './pages/Landing.jsx';
 import Login, { FirstPassword, ForgotPassword, SetPassword } from './pages/Login.jsx';
+import Demo from './pages/Demo.jsx';
 import Verify from './pages/Certificate.jsx';
 
 /** After a new version is online, a page that was opened before asks for a file that is gone. Then it loads itself again, once. */
@@ -22,6 +23,8 @@ const inside = () => import('./inside.jsx').then((m) => { sessionStorage.removeI
 });
 const Inside = lazy(inside);
 const Opening = () => <main className="opening"><Logo /><p role="status">Opening your pages… <Waking /></p></main>;
+
+const Away = ({ to }) => { useEffect(() => { window.location.replace(to); }, [to]); return <Opening />; };
 
 document.documentElement.style.fontSize = localStorage.getItem('text-size') || '';
 function App() {
@@ -63,7 +66,7 @@ function App() {
   if (error) return <BrowserRouter><Oops kind="offline" full><button className="btn primary" onClick={load}>Try again now</button></Oops></BrowserRouter>;
   if (user === undefined) return <Opening />;
   if (off) return <BrowserRouter><Oops kind="inactive" full><button className="btn primary" onClick={() => { window.history.replaceState(null, '', '/login'); setOff(false); }}>Sign in with another account</button></Oops></BrowserRouter>;
-  if (!user) return <BrowserRouter><Routes><Route path="/" element={<Landing />} />{['privacy', 'terms', 'cookies'].map((p) => <Route key={p} path={`/${p}`} element={<Legal page={p} />} />)}<Route path="/verify" element={<Verify />} /><Route path="/verify/:code" element={<Verify />} /><Route path="/forgot-password" element={<ForgotPassword />} /><Route path="/set-password" element={<SetPassword />} /><Route path="*" element={<Elsewhere login={<Login onLogin={know} />} />} /></Routes></BrowserRouter>;
+  if (!user) return <BrowserRouter><Routes><Route path="/" element={demoSite ? <Demo onLogin={know} /> : <Landing />} /><Route path="/demo" element={demoHere ? <Demo onLogin={know} /> : <Away to={demoUrl} />} />{['privacy', 'terms', 'cookies'].map((p) => <Route key={p} path={`/${p}`} element={<Legal page={p} />} />)}<Route path="/verify" element={<Verify />} /><Route path="/verify/:code" element={<Verify />} /><Route path="/forgot-password" element={<ForgotPassword />} /><Route path="/set-password" element={<SetPassword />} /><Route path="*" element={<Elsewhere login={<Login onLogin={know} />} />} /></Routes></BrowserRouter>;
   // At another address the session ends by forgetting it here, so nobody waits for the server.
   const logout = async () => { const told = post('/auth/logout').catch(() => {}); if (!apart) await told; forget(); setUser(null); window.history.replaceState(null, '', '/'); };
   if (user.must_change_password) return <BrowserRouter><FirstPassword user={user} onLogout={logout} onDone={async () => know(await api('/auth/me'))} /></BrowserRouter>;

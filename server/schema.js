@@ -500,7 +500,7 @@ end $$;
 -- All sections of a course: main admins, the head of its department, and a teacher who has the whole course.
 create or replace function whole_course(uid int, cid int) returns boolean language sql stable as $f$
   select exists (select 1 from users u, courses c where u.id = uid and c.id = cid and
-    ((u.role = 'admin' and (u.department_id is null or u.department_id = c.department_id)) or (u.role = 'instructor' and c.instructor_id = uid))) $f$;
+    ((u.role = 'admin' and (u.department_id is null or u.department_id = c.department_id)) or (u.role in ('instructor','admin') and c.instructor_id = uid))) $f$;
 create or replace function sees_course(uid int, cid int) returns boolean language sql stable as $f$
   select whole_course(uid, cid) or exists (select 1 from batches b where b.course_id = cid and b.instructor_id = uid)
     or exists (select 1 from enrollments e where e.course_id = cid and e.student_id = uid) $f$;
@@ -521,6 +521,14 @@ create or replace function sees_test(uid int, aid int) returns boolean language 
 -- Which people an admin manages. The public demo admins reach fictional people only.
 create or replace function sees_person(uid int, pid int) returns boolean language sql stable as $f$
   select exists (select 1 from users a, users p where a.id = uid and p.id = pid and a.role = 'admin' and (p.demo or not a.shared) and (a.department_id is null or a.department_id = p.department_id)) $f$;
+-- Who stands in front of the class. An admin may teach too, and sees more than that, so this is asked separately.
+-- Without a section, or with a null one, it is about the course as a whole.
+create or replace function teaches_in(uid int, cid int, bid int default null) returns boolean language sql stable as $f$
+  select exists (select 1 from courses c where c.id = cid and c.instructor_id = uid)
+    or exists (select 1 from batches b where b.course_id = cid and b.instructor_id = uid and (bid is null or b.id = bid)) $f$;
+create or replace function is_teacher(pid int) returns boolean language sql stable as $f$
+  select exists (select 1 from users p where p.id = pid and (p.role = 'instructor'
+    or (p.role = 'admin' and exists (select 1 from courses c where not c.archived and teaches_in(pid, c.id))))) $f$;
 -- The teacher a student has, or all teachers of a course for staff.
 create or replace function teachers_of(uid int, cid int) returns text language sql stable as $f$
   select coalesce((select u.name from enrollments e join batches b on b.id = e.batch_id join users u on u.id = b.instructor_id where e.course_id = cid and e.student_id = uid),

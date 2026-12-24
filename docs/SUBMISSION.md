@@ -3,7 +3,7 @@
 **To:** info@digitit.tech
 **Subject:** Internship Assessment Submission – FULL NAME – ROLL NUMBER
 **Deadline:** Sunday, 27 December 2026, 11:59 PM IST
-**Before sending:** the test accounts below work only where the sample college is loaded, and https://marksense.web.app no longer has it. Fill in the address of a site that does.
+**Before sending:** open https://marksense.web.app in a private window, choose **Try demo** and look in as every role.
 
 > Dear DIGIT IT team,
 >
@@ -15,7 +15,8 @@
 > Deployed application: https://marksense.web.app
 > Demonstration video:
 >
-> Test accounts (password for all: Marksense#2026) at DEMO SITE ADDRESS
+> To look around: choose "Try demo" on the starting page, then a role.
+> The same accounts by hand, at https://marksense-demo.web.app/login (password for all: Marksense#2026)
 > Main admin: admin@marksense.test
 > Department admin: hod.ds@marksense.test
 > Instructor: instructor@marksense.test

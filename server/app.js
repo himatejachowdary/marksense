@@ -3,7 +3,7 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import path from 'node:path';
 import fs from 'node:fs';
-import { init, one } from './db.js';
+import { demoOn, init, one } from './db.js';
 import { WEB, requireUser, ticketFor } from './auth.js';
 import { check, fail } from './http.js';
 import { lineFor } from './signal.js';
@@ -50,7 +50,7 @@ if (store.storeOn()) app.use('/api', (req, res, next) => {
 app.get('/api/health', async (_req, res) => {
   await one('select 1');
   if (store.state().stale) fail(503, 'Another server has taken over.');
-  res.json({ ok: true, data: store.storeOn() ? 'firestore' : 'postgresql', ...(store.state().error && { not_saved: true }), ...(process.env.RENDER_GIT_COMMIT && { version: process.env.RENDER_GIT_COMMIT.slice(0, 7) }), ai: aiReady() ? aiLabel() : 'not configured' });
+  res.json({ ok: true, data: demoOn() ? 'sample' : store.storeOn() ? 'firestore' : 'postgresql', ...(store.state().error && { not_saved: true }), ...(process.env.RENDER_GIT_COMMIT && { version: process.env.RENDER_GIT_COMMIT.slice(0, 7) }), ai: aiReady() ? aiLabel() : 'not configured' });
 });
 app.use('/api', accounts.open);
 app.use('/api', publicRoutes);

@@ -245,7 +245,7 @@ const admin = allow('admin');
  */
 const reachable = async (req, u) => {
   if (!u || !(await one('select 1 where sees_person($1,$2)', [req.user.id, u.id]))) fail(404, 'User not found');
-  if (req.user.shared && u.role === 'admin' && u.id !== req.user.id) fail(403, 'The demo admin cannot change other admins.');
+  if (u.role === 'admin' && u.id !== req.user.id && (req.user.shared || req.user.department_id)) fail(403, req.user.shared ? 'The demo admin cannot change other admins.' : 'Only a main admin can change other admins.');
   return u;
 };
 const demoLimits = (req, { role, emails }) => {
@@ -259,7 +259,7 @@ closed.get('/admin/overview', admin, async (req, res) => {
   const people = 'sees_person($1, u.id) and ($2=0 or u.department_id=$2)', ours = 'sees_course($1, c.id) and ($2=0 or c.department_id=$2) and not c.archived';
   const counts = await one(`select
     (select count(*)::int from users u where role='student' and active and ${people}) as students,
-    (select count(*)::int from users u where role='instructor' and active and ${people}) as instructors,
+    (select count(*)::int from users u where active and is_teacher(u.id) and ${people}) as instructors,
     (select count(*)::int from courses c where ${ours}) as courses,
     (select count(*)::int from sections x where ($2=0 or x.department_id=$2)) as sections,
     (select count(*)::int from attempts t join assessments a on a.id=t.assessment_id join courses c on c.id=a.course_id where t.submitted_at is not null and ${ours}) as submissions`, p);
@@ -277,6 +277,12 @@ closed.get('/admin/overview', admin, async (req, res) => {
     (select count(*)::int from users u where u.deletion_requested_at is not null and ${people}) as deletions,
     (select count(*)::int from users u where u.role='student' and u.active and u.section_id is null and u.department_id is not null and ${people}) as unplaced,
     (select count(*)::int from doubts d join courses c on c.id=d.course_id where d.accepted_reply is null and ${ours}) as doubts`, p);
+  // An admin can teach as well. These are the classes of the person who is looking, not of the department.
+  const teaching = await many(`select c.id, c.code, c.title, b.id as batch_id, b.name as section,
+      (select count(*)::int from enrollments e where e.course_id=c.id and (b.id is null or e.batch_id=b.id)) as students,
+      (select min(k.starts_at) from class_sessions k where k.course_id=c.id and (b.id is null or k.batch_id is null or k.batch_id=b.id) and k.starts_at > now()) as next_class,
+      (select count(*)::int from submissions s join assignments a on a.id=s.assignment_id join enrollments e on e.course_id=a.course_id and e.student_id=s.student_id where a.course_id=c.id and s.marked_at is null and (b.id is null or e.batch_id=b.id)) as to_mark
+    from courses c left join batches b on b.course_id=c.id and b.instructor_id=$1 where (c.instructor_id=$1 or b.id is not null) and not c.archived order by c.code, b.name`, [req.user.id]);
   const days = await many(`with mine as (select u.id from users u where u.role='student' and ${people}),
       done as (select student_id, (submitted_at at time zone 'Asia/Kolkata')::date as d, 1 as paper from attempts where submitted_at > now() - interval '15 days'
         union all select student_id, (created_at at time zone 'Asia/Kolkata')::date, 0 from practice_answers where created_at > now() - interval '15 days'
@@ -293,7 +299,7 @@ closed.get('/admin/overview', admin, async (req, res) => {
   const health = await many(`select c.id, c.code, c.title, d.code as department, teachers_of($1, c.id) as instructor, (select count(*)::int from enrollments e where e.course_id=c.id) as students, ${PROGRESS(1)} as progress,
       (select round(avg(t.pct)::numeric,1)::float8 from attempts t join assessments a on a.id=t.assessment_id where a.course_id=c.id and t.counts and t.submitted_at is not null) as average
     from courses c left join departments d on d.id=c.department_id where ${ours} order by c.code`, p);
-  res.json({ counts, attention, activity, today: { ...today, papers }, days, live, release, health });
+  res.json({ counts, teaching, attention, activity, today: { ...today, papers }, days, live, release, health });
 });
 /** The whole log, for finding out who did what. `before` is the last id already shown. */
 const AREAS = { tests: ['assessment.', 'attempt.', 'paper.'], people: ['user.', 'password.', 'twostep.', 'privacy.'], college: ['department.', 'section.'], content: ['course.', 'material.', 'question.', 'announcement', 'poll.', 'bin.'], class: ['class.', 'work.'], ai: ['ai.'] };
@@ -308,14 +314,15 @@ closed.get('/admin/activity', admin, async (req, res) => {
 });
 
 closed.get('/admin/users', admin, async (req, res) => {
-  const q = check(z.object({ role: z.enum(['', 'admin', 'instructor', 'student']).default(''), status: z.enum(['', 'active', 'inactive']).default(''), search: z.string().trim().max(100).default(''), section: z.string().max(12).default('') }), req.query);
+  // `instructor` also finds the admins who teach; `staff` is everyone who may be given a class.
+  const q = check(z.object({ role: z.enum(['', 'admin', 'instructor', 'student', 'staff']).default(''), status: z.enum(['', 'active', 'inactive']).default(''), search: z.string().trim().max(100).default(''), section: z.string().max(12).default('') }), req.query);
   res.json(await many(
     `select u.id, u.name, u.email, u.role, u.roll_no, u.active, u.created_at, u.deletion_requested_at, u.shared, u.extra_time_pct, u.invited_at, u.department_id, u.section_id, d.code as department_code, d.name as department, s.name as section,
        case when u.firebase_uid is not null then 'firebase' when u.password_hash is not null then 'local' else 'invited' end as sign_in,
        case when u.role='student' then (select count(*)::int from enrollments e where e.student_id = u.id)
-            when u.role='instructor' then (select count(*)::int from courses c where sees_course(u.id, c.id) and not c.archived) end as course_count,
-       case when u.role='instructor' then (select string_agg(c.code || ' ' || b.name, ', ' order by c.code, b.name) from batches b join courses c on c.id=b.course_id where b.instructor_id=u.id and not c.archived) end as teaches
-     from users u left join departments d on d.id=u.department_id left join sections s on s.id=u.section_id where ($1='' or role=$1) and ($2='' or active = ($2='active'))
+            else (select count(*)::int from courses c where teaches_in(u.id, c.id) and not c.archived) end as course_count,
+       case when u.role <> 'student' then (select string_agg(c.code || coalesce(' ' || b.name, ''), ', ' order by c.code, b.name) from courses c left join batches b on b.course_id=c.id and b.instructor_id=u.id where (c.instructor_id=u.id or b.id is not null) and not c.archived) end as teaches
+     from users u left join departments d on d.id=u.department_id left join sections s on s.id=u.section_id where ($1='' or role=$1 or ($1='instructor' and role='admin' and is_teacher(u.id)) or ($1='staff' and role <> 'student')) and ($2='' or active = ($2='active'))
        and sees_person($4, u.id) and ($5=0 or u.department_id=$5) and ($6='' or u.section_id::text=$6 or ($6='none' and u.section_id is null)) and ($3='' or u.name ilike '%'||$3||'%' or email ilike '%'||$3||'%' or roll_no ilike '%'||$3||'%')
      order by role, u.department_id nulls first, s.name, u.roll_no, u.name`, [q.role, q.status, q.search, req.user.id, departmentOf(req), q.section]));
 });
@@ -454,7 +461,9 @@ closed.patch('/admin/users/:id', admin, async (req, res) => {
   if (role !== u.role) {
     if (u.id === req.user.id) fail(409, 'You cannot change your own role.');
     b.section_id = null;
-    if (await one('select 1 from attempts where student_id=$1 union all select 1 from courses where instructor_id=$1 union all select 1 from batches where instructor_id=$1 limit 1', [u.id])) fail(409, 'This person already has test results or courses, so the role cannot change.');
+    if (await one('select 1 from attempts where student_id=$1 limit 1', [u.id])) fail(409, 'This person already has test results, so the role cannot change.');
+    // Instructors and admins both teach, so between those two the classes stay.
+    if (role === 'student' && await one('select 1 from courses where instructor_id=$1 union all select 1 from batches where instructor_id=$1 limit 1', [u.id])) fail(409, 'This person still teaches. Give their classes to somebody else first.');
     await one('with gone as (delete from enrollments where student_id=$1) select 1', [u.id]);
   }
   if (role === 'student' && 'roll_no' in b && !b.roll_no) fail(400, 'Students need a roll number.');
@@ -463,7 +472,9 @@ closed.patch('/admin/users/:id', admin, async (req, res) => {
   if (moving && u.shared) fail(409, 'A shared demo account stays in its department.');
   // A new department without a new section means: no section yet.
   const place = moving ? await placeOf(req, { role, department_id: b.department_id === undefined ? u.department_id : b.department_id, section_id: b.section_id === undefined ? (b.department_id === undefined || b.department_id === u.department_id ? u.section_id : null) : b.section_id }) : u;
-  if (moving && u.role === 'instructor' && place.department_id !== u.department_id && await one('select 1 from batches where instructor_id=$1 limit 1', [u.id])) fail(409, 'This teacher still has sections here. Give those to somebody else first.');
+  // A main admin reaches every department, everyone else teaches in their own.
+  const everywhere = role === 'admin' && !place.department_id;
+  if (moving && !everywhere && place.department_id !== u.department_id && await one('select 1 from batches b join courses c on c.id=b.course_id where b.instructor_id=$1 and c.department_id is distinct from $2 limit 1', [u.id, place.department_id])) fail(409, 'This teacher still has sections in another department. Give those to somebody else first.');
   // A new address has to be confirmed again, so the old Firebase connection ends and a new invitation goes out.
   const moved = email !== u.email && !u.password_hash;
   if (moved) { demoLimits(req, { emails: true }); needEmail(); }
@@ -521,7 +532,7 @@ const courseDepartment = async (req, d) => {
 };
 const courseHere = async (req, cid) => (await one('select * from courses where id=$1 and whole_course($2, id)', [id(cid), req.user.id])) ?? fail(404, 'Course not found');
 const mustBeInstructor = async (req, uid) => {
-  if (uid && !(await one("select 1 from users where id=$1 and role='instructor' and active and sees_person($2, id)", [uid, req.user.id]))) fail(400, 'Choose an active instructor.');
+  if (uid && !(await one("select 1 from users where id=$1 and role <> 'student' and active and sees_person($2, id)", [uid, req.user.id]))) fail(400, 'Choose an active instructor.');
 };
 closed.post('/admin/courses', admin, async (req, res) => {
   const b = check(CourseIn, req.body);

@@ -178,6 +178,19 @@ export async function seedDemo(c) {
   await c.query("insert into activity (user_id, action, detail) values ($1,'system','Demo college loaded')", [staff[0].id]);
 }
 
+/** The sample college is prepared when the server is built, maybe weeks before somebody opens it. This moves all its dates on by
+ * whole days, so that open tests are open and last week's class was last week. */
+export async function datesToToday(c) {
+  const { rows: [made] } = await c.query("select floor(extract(epoch from now() - max(created_at)) / 86400)::int as days from activity where action='system'");
+  if (made?.days > 0) await moveDates(c, made.days);
+}
+export async function moveDates(c, days) {
+  const { rows } = await c.query(`select table_name as t, string_agg(format('%1$I = %1$I + make_interval(hours => %2$s)', column_name, ${Math.trunc(days) * 24}), ', ') as moves
+    from information_schema.columns join information_schema.tables using (table_schema, table_name)
+    where table_schema = 'public' and table_type = 'BASE TABLE' and data_type = 'timestamp with time zone' group by table_name`);
+  for (const { t, moves } of rows) await c.query(`update "${t}" set ${moves}`);
+}
+
 const WORK = {
   CS301: [['Design tables for a small library', 'Draw the tables for members, books and loans. Name the keys, and explain in two or three sentences why your design is in third normal form.'], ['Three queries, three plans', 'Write one query each for a join, an aggregate and a subquery on the sample shop database. Say which index would help each one.']],
   CS210: [['A word counter', 'Write a program that reads a text file and prints the ten most common words. Hand in the code and one example of its output.'], ['Handle a broken file', 'Extend your word counter so that a missing or empty file gives a helpful message instead of an error.']],

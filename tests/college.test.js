@@ -102,3 +102,36 @@ test('a department is set up from nothing: section, students, subject, teacher',
   assert.equal((await main.del(`/admin/departments/${d.id}`)).status, 409);
   assert.equal((await main.del(`/admin/sections/${s.id}`)).status, 409);
 });
+
+test('an admin can teach: the classes stay when an instructor becomes the head, and a head can be given one', async () => {
+  const DS = await t.one("select id from departments where code='DS'"), who = async (e) => t.one('select * from users where email=$1', [`${e}@marksense.test`]);
+  // The demo accounts are shared, so this main admin and this instructor are made for the test.
+  await t.many("update users set shared=false where email in ('admin@marksense.test','hod.ds@marksense.test','sanjay@marksense.test') returning id");
+  const teacher = await who('sanjay'), head = await who('hod.ds');
+  const his = await t.many('select course_id, section_id from batches where instructor_id=$1 order by id', [teacher.id]);
+  assert.ok(his.length);
+  assert.equal((await main.patch(`/admin/users/${teacher.id}`, { role: 'student', roll_no: 'X1' })).status, 409, 'a teacher with classes cannot become a student');
+  assert.equal((await ds.patch(`/admin/users/${teacher.id}`, { role: 'admin' })).status, 403, 'a head cannot make admins');
+  assert.equal((await main.patch(`/admin/users/${teacher.id}`, { role: 'admin', department_id: AIML.id })).status, 409, 'not in a department where they have no class');
+  assert.equal((await main.patch(`/admin/users/${teacher.id}`, { role: 'admin', department_id: DS.id })).status, 200);
+  assert.deepEqual(await t.many('select course_id, section_id from batches where instructor_id=$1 order by id', [teacher.id]), his);
+  const page = (await sanjay.get('/admin/overview')).data;
+  assert.equal(page.teaching.length, his.length); assert.ok(page.teaching.every((c) => c.students > 0));
+  assert.deepEqual((await ds.get('/admin/overview')).data.teaching, [], 'only what they teach themselves');
+  assert.equal((await ds.patch(`/admin/users/${teacher.id}`, { active: false })).status, 403, 'one head cannot switch off another');
+  // They are still found as a teacher, with their own classes only.
+  assert.ok((await main.get('/admin/users?role=instructor')).data.find((u) => u.id === teacher.id).teaches);
+  const line = (await main.get(`/reports/instructors?search=${encodeURIComponent(teacher.name)}`)).data.rows ?? (await main.get(`/reports/instructors?search=${encodeURIComponent(teacher.name)}`)).data;
+  const seats = await t.one('select count(*)::int as n from enrollments e join batches b on b.id=e.batch_id where b.instructor_id=$1', [teacher.id]);
+  assert.equal(line[0].seats, seats.n);
+  // A head can take a class too, and gives it back.
+  assert.ok((await ds.get(`/admin/departments/${DS.id}`)).data.faculty.some((f) => f.id === head.id && f.role === 'admin'));
+  assert.equal((await ds.put(`/admin/sections/${his[0].section_id}/subjects/${his[0].course_id}`, { instructor_id: head.id })).status, 200);
+  assert.equal((await ds.get('/admin/overview')).data.teaching.length, 1);
+  assert.equal((await ds.put(`/admin/sections/${his[0].section_id}/subjects/${his[0].course_id}`, { instructor_id: teacher.id })).status, 200);
+  assert.equal((await ds.put(`/admin/sections/${his[0].section_id}/subjects/${his[0].course_id}`, { instructor_id: (await who('student')).id })).status, 400);
+  // Back to instructor, and to a main admin and back: nothing is lost on the way.
+  assert.equal((await main.patch(`/admin/users/${teacher.id}`, { role: 'admin', department_id: null })).status, 200);
+  assert.equal((await main.patch(`/admin/users/${teacher.id}`, { role: 'instructor', department_id: DS.id })).status, 200);
+  assert.deepEqual(await t.many('select course_id, section_id from batches where instructor_id=$1 order by id', [teacher.id]), his);
+});

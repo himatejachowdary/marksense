@@ -48,7 +48,7 @@ const PAGES = {
     <h2>Kept in your browser</h2><p>While you are signed in: your name and role, and a copy of the start pages you saw last (courses, dates and averages), so that they open at once. It is deleted when you sign out, and is not used after a week. On a shared computer, always sign out.</p><p>Your choice of colours and text size, a random mark that tells a second browser apart during a test, and your answers to the sample test on the front page. Only the random mark is sent to us, when you open a test.</p>
     <h2>Services from others</h2><p>Fonts and icons come from our own server. Your browser also contacts Google Firebase for live updates and, on the sign-in pages, Google reCAPTCHA. The page behind the link in a password email belongs to Google Firebase, which has its own cookie rules.</p></>],
 };
-export function LegalLinks() { return <nav className="legal-links" aria-label="Policies"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms and refunds</Link><Link to="/cookies">Cookies</Link></nav>; }
+function LegalLinks() { return <nav className="legal-links" aria-label="Policies"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms and refunds</Link><Link to="/cookies">Cookies</Link></nav>; }
 export default function Legal({ page, framed }) {
   const [title, Body] = PAGES[page];
   const text = <article className="legal"><Title sub={`Last updated ${UPDATED}`}>{title}</Title><Body /><LegalLinks /></article>;

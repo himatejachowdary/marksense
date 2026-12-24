@@ -54,11 +54,12 @@ export function Title({ children, back, sub, actions }) {
 }
 export const Empty = ({ children, action }) => <div className="empty"><p>{children}</p>{action}</div>;
 
-export function Modal({ title, onClose, children, wide }) {
+export function Modal({ title, onClose, children, wide, className = '' }) {
   const ref = useRef();
   const titleId = useId();
-  useEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);
-  return <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+  // With a mouse, a form starts in its first field. On a phone that would open the keyboard over the form.
+  useEffect(() => { const d = ref.current; d.showModal(); if (matchMedia('(hover: hover)').matches) d.querySelector('.field input:enabled')?.focus(); return () => d.close(); }, []);
+  return <dialog ref={ref} className={`${wide ? 'wide' : ''} ${className}`.trim()} aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); onClose(); }}>
     <div className="dialog-head"><h2 id={titleId}>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close">×</button></div>
     {children}
   </dialog>;

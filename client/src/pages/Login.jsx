@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, Eye, EyeOff, LockKeyhole, User } from 'lucide-react';
-import { api, post } from '../api.js';
+import { api, demoHere, post } from '../api.js';
 import { Field, Waking } from '../ui.jsx';
 import { Logo } from '../session.jsx';
-import { LegalLinks } from './Legal.jsx';
 import { ReadingCorner } from '../art.jsx';
 
 const Consent = () => <label className="check consent"><input type="checkbox" name="consent" required /><span>I am 18 or older, and I agree to the <Link to="/privacy" target="_blank">privacy notice</Link> and the <Link to="/terms" target="_blank">terms</Link>.</span></label>;
@@ -16,13 +15,13 @@ export function PasswordInput(props) {
 }
 
 /** The frame of every page before the app: the form in a card on the left, a drawing on the right. */
-function AuthPage({ title, intro, children, corner }) {
+export function AuthPage({ title, intro, children, corner }) {
   useEffect(() => { document.title = `${title} · Marksense`; }, [title]);
   return <main className="auth"><div className="auth-in"><p className="auth-corner"><Link to="/" aria-label="Marksense home"><Logo /></Link>{corner ?? <Link to="/"><ArrowLeft size={16} aria-hidden="true" /> Website</Link>}</p>
     <div className="auth-row"><section className="auth-form"><h1>{title}</h1>{intro && <p className="auth-intro">{intro}</p>}{children}</section><ReadingCorner /></div>
-    <div className="auth-foot"><p>No advertising and no tracking.</p><LegalLinks /></div></div></main>;
+    <div className="auth-foot"><p>No advertising and no tracking.</p></div></div></main>;
 }
-const Problem = ({ children }) => (children ? <p className="auth-error" role="alert">{children}</p> : null);
+export const Problem = ({ children }) => (children ? <p className="auth-error" role="alert">{children}</p> : null);
 const Submit = ({ busy, children }) => <><button className="btn primary auth-go" disabled={busy}>{busy ? 'One moment…' : children}</button>{busy && <p className="auth-note"><Waking /></p>}</>;
 
 /** Google reCAPTCHA v3: no puzzle, it only gives a score. Loaded on these pages alone, and only if the server uses it. */
@@ -55,7 +54,7 @@ export default function Login({ onLogin }) {
   const submit = async (e, again) => {
     e.preventDefault(); setBusy(true); setError('');
     try { return onLogin(await post('/auth/login', { email: f.email, password: f.password, remember: f.remember, consent: step === 'consent', ...(step === 'code' && !again && { code: f.code }), ...await proof(config, 'login') }, { twice: true })); }
-    catch (x) { if (x.need === 'code' && x.status === 428) setSent(/sent/.test(x.message) ? x.message : null); if (x.need && x.need !== step) go(x.need); if (x.status !== 428) setError(x.message); }
+    catch (x) { if (x.need === 'code' && x.status === 428) setSent(/sent/.test(x.message) ? x.message : null); if (x.need && x.need !== step) go(x.need); if (x.status !== 428) setError(!demoHere && /@marksense\.test\s*$/i.test(f.email) ? 'This account belongs to the demo. Choose Try demo on the starting page.' : x.message); }
     setBusy(false);
   };
   return <AuthPage {...STEPS[step]} {...(step === 'code' && sent && { intro: sent })} {...(step === 'in' && state?.done && { intro: state.done })}><form onSubmit={submit}>

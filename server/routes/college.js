@@ -38,7 +38,7 @@ r.get('/admin/departments', admin, async (req, res) => {
   const list = await many(`select d.*,
       coalesce((select json_agg(json_build_object('id', u.id, 'name', u.name) order by u.name) from users u where u.role='admin' and u.active and u.department_id=d.id and (u.demo or not $2)), '[]') as heads,
       coalesce((select json_agg(json_build_object('id', s.id, 'name', s.name, 'year', s.year) order by s.name) from sections s where s.department_id=d.id), '[]') as sections,
-      (select count(*)::int from users u where u.role='instructor' and u.active and u.department_id=d.id and (u.demo or not $2)) as faculty,
+      (select count(*)::int from users u where u.active and u.department_id=d.id and (u.demo or not $2) and is_teacher(u.id)) as faculty,
       (select count(*)::int from users u where u.role='student' and u.active and u.department_id=d.id and (u.demo or not $2)) as students,
       (select count(*)::int from courses c where c.department_id=d.id and not c.archived) as courses,
       (select count(*)::int from batches b join courses c on c.id=b.course_id where c.department_id=d.id and not c.archived and b.instructor_id is null) as no_teacher,
@@ -76,7 +76,8 @@ r.get('/admin/departments/:id', admin, async (req, res) => {
     await many("select s.id, s.name, s.year, (select count(*)::int from users u where u.section_id=s.id and u.active and (u.demo or not $2)) as students from sections s where s.department_id=$1 order by s.name", p),
     await many('select id, code, title from courses where department_id=$1 and not archived order by code', [d.id]),
     await many('select b.id, b.course_id, b.section_id, b.instructor_id, u.name as teacher, coalesce(u.active, false) as active from batches b join courses c on c.id=b.course_id left join users u on u.id=b.instructor_id where c.department_id=$1 and b.section_id is not null', [d.id]),
-    await many(`select u.id, u.name, u.email, (select count(*)::int from batches b join courses c on c.id=b.course_id where b.instructor_id=u.id and not c.archived) as classes from users u where u.role='instructor' and u.active and u.department_id=$1 and (u.demo or not $2) order by u.name`, p),
+    await many(`select u.id, u.name, u.email, u.role from users u where u.active and (u.demo or not $2)
+      and ((u.role <> 'student' and u.department_id=$1) or (u.role='admin' and u.department_id is null and $3)) order by u.role desc, u.name`, [...p, !req.user.department_id]),
   ];
   const unplaced = await one("select count(*)::int as n from users where role='student' and active and department_id=$1 and section_id is null and (demo or not $2)", p);
   res.json({ ...d, heads, sections, courses, teaching, faculty, unplaced: unplaced.n });
@@ -130,7 +131,7 @@ r.put('/admin/sections/:id/subjects/:course', admin, async (req, res) => {
   const { instructor_id } = check(z.object({ instructor_id: z.number().int().nullable() }), req.body);
   const c = await one('select * from courses where id=$1 and department_id=$2 and not archived', [id(req.params.course), s.department_id]);
   if (!c) fail(404, 'Course not found in this department');
-  const u = instructor_id ? await one("select id, name from users where id=$1 and role='instructor' and active and sees_person($2, id)", [instructor_id, req.user.id]) : null;
+  const u = instructor_id ? await one("select id, name from users where id=$1 and role <> 'student' and active and sees_person($2, id)", [instructor_id, req.user.id]) : null;
   if (instructor_id && !u) fail(400, 'Choose an active instructor of this department.');
   await tx(async (t) => {
     await t.query('insert into batches (course_id, section_id, name, instructor_id) values ($1,$2,$3,$4) on conflict (course_id, section_id) do update set instructor_id=excluded.instructor_id', [c.id, s.id, s.name, instructor_id]);

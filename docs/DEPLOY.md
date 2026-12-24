@@ -40,6 +40,15 @@ $env:VITE_API_URL="https://marksense-api.onrender.com"; npm run build; firebase 
 
 Do this again after every change in `client/`. The server also serves the website at its own address, so https://marksense-api.onrender.com works by itself too.
 
+## The demo behind "Try demo"
+`render.yaml` also starts `marksense-demo` with `DEMO=on`: the sample college in memory, without Firestore, Brevo or any real person. It is prepared during the build, and at every start its dates are moved to today. `firebase.json` publishes the same website a second time as `marksense-demo.web.app`, and there the website talks to the demo server. Both addresses stand at the top of `client/src/api.js`. The second website has to be made once:
+
+```
+firebase hosting:sites:create marksense-demo
+```
+
+Both servers share the free hours of one Render workspace. They count only while awake.
+
 ## 4. Optional keys
 Add them on Render under **Environment**. The app works without them.
 
@@ -51,7 +60,7 @@ Add them on Render under **Environment**. The app works without them.
 
 ## 5. Check before submitting
 - https://marksense-api.onrender.com/api/health shows `"ok":true` and the name of your AI model, not "not configured".
-- The test accounts you name in the email work in a private window, at the address you name with them.
+- **Try demo** opens every role in a private window.
 - Live updates: open a test as a student in one window. In the other, press **+5 min** in the instructor's live view. The clock changes within a second or two.
 - Generate questions as instructor. The drafts name your model, not "offline drafter".
 - As **your own** admin, add an instructor with an address of your own (the public demo admin cannot send emails) and "Email a link". The email arrives (look in spam), and you can sign in with the password you choose.

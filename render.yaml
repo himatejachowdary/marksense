@@ -51,3 +51,23 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       # Add later under Environment: RECAPTCHA_SITE_KEY, RECAPTCHA_SECRET, CONTACT_EMAIL. The app works without each of them.
+
+  # The public demo behind "Try demo" on the starting page: the sample college only. It stores nothing and knows no real
+  # person, so whatever visitors do is gone when it falls asleep. It has no Firestore, no Brevo and no admin of yours.
+  - type: web
+    name: marksense-demo
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build && npm run blank
+    startCommand: node --liftoff-only --max-old-space-size=200 server/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEMO
+        value: "on"
+      - key: WEB_ORIGIN
+        value: https://marksense-demo.web.app
+      - key: JWT_SECRET
+        generateValue: true

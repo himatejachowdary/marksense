@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { SCHEMA, UPGRADE } from './schema.js';
 import * as store from './store.js';
 import { publicConfig } from './google.js';
-import { DEMO_PASSWORD, removeDemo, removeOldDemo, seedDemo } from './seed.js';
+import { DEMO_PASSWORD, datesToToday, removeDemo, removeOldDemo, seedDemo } from './seed.js';
 
 // Online, all data is kept in Cloud Firestore and worked on in memory: see store.js.
 // With DATABASE_URL a normal PostgreSQL server is used through `pg` instead.
@@ -13,7 +13,9 @@ let driver;
 
 async function connect() {
   const url = process.env.DATABASE_URL;
-  if (store.storeOn()) return inMemory();
+  if (demoOn() && (url || store.storeOn())) throw new Error('DEMO=on is for a server of its own, without FIRESTORE and DATABASE_URL');
+  if (demoOn()) return inMemory(SAMPLE);
+  if (store.storeOn()) return inMemory(BLANK);
   if (url) {
     const { default: pg } = await import('pg');
     const pool = new pg.Pool({ connectionString: url, max: 5, idleTimeoutMillis: 10_000 });
@@ -38,7 +40,7 @@ async function connect() {
       },
     };
   }
-  if (process.env.NODE_ENV === 'production') throw new Error('Set FIRESTORE=on or DATABASE_URL in production');
+  if (process.env.NODE_ENV === 'production') throw new Error('Set FIRESTORE=on, DATABASE_URL or DEMO=on in production');
   const { PGlite } = await import('@electric-sql/pglite');
   const lite = new PGlite(process.env.PGLITE_DIR || undefined);
   return {
@@ -49,15 +51,18 @@ async function connect() {
   };
 }
 
-export const BLANK = '.data/blank.tar.gz', SMALL = ['-c', 'shared_buffers=16MB']; // see blank.js
-/** PostgreSQL in memory, with Firestore behind it. */
-async function inMemory() {
-  await publicConfig();
+export const BLANK = '.data/blank.tar.gz', SAMPLE = '.data/sample.tar.gz', SMALL = ['-c', 'shared_buffers=16MB']; // see blank.js
+/** DEMO=on: a public server with the sample college only. Nothing is stored: every start begins with fresh sample data. */
+export const demoOn = () => process.env.DEMO === 'on';
+/** PostgreSQL in memory, begun from a prepared file. Firestore is behind it, except in the public demo. */
+async function inMemory(file) {
+  const kept = file === BLANK;
+  if (kept) await publicConfig();
   const { PGlite } = await import('@electric-sql/pglite');
-  const lite = new PGlite({ startParams: [...PGlite.defaultStartParams, ...SMALL], ...(fs.existsSync(BLANK) && { loadDataDir: new Blob([fs.readFileSync(BLANK)]) }) });
+  const lite = new PGlite({ startParams: [...PGlite.defaultStartParams, ...SMALL], ...(fs.existsSync(file) && { loadDataDir: new Blob([fs.readFileSync(file)]) }) });
   const changes = /\b(insert|update|delete)\b/i;
   return {
-    lite,
+    ...(kept && { lite }),
     query: async (sql, params) => { const r = await lite.query(sql, params); if (changes.test(sql)) store.later(); return r; },
     exec: (client, sql) => client.exec(sql),
     end: async () => { await store.stop(); await lite.close(); },
@@ -109,6 +114,7 @@ export function init() {
       await newName(c);
       if (process.env.SEED_DEMO === 'remove') await removeDemo(c);
       else if (process.env.SEED_DEMO !== 'false' && ((driver.lite ? !found : !rows[0].t) || await removeOldDemo(c))) await seedDemo(c);
+      if (demoOn()) await datesToToday(c);
       await firstAdmin(c);
     });
     if (driver.lite) {

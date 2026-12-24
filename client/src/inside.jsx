@@ -8,7 +8,7 @@ import { Elsewhere, OfflineBar, Safety } from './pages/Oops.jsx';
 import { LiveUpdates } from './live.jsx';
 import Topbar from './topbar.jsx';
 import { toTop } from './scroll.jsx';
-import Legal, { LegalLinks } from './pages/Legal.jsx';
+import Legal from './pages/Legal.jsx';
 import { SetPassword } from './pages/Login.jsx';
 import Verify from './pages/Certificate.jsx';
 import Calendar from './pages/Calendar.jsx';
@@ -56,7 +56,7 @@ function Shell({ user, onLogout, theme, setTheme, children }) {
     <aside className={`side no-print ${menu ? 'open' : ''}`} id="side" data-lenis-prevent><Link to="/" aria-label="Marksense home"><Logo /></Link>
       <nav aria-label="Main">{navFor(user).map(([group, links]) => <Fragment key={group}><b>{group}</b>{links.map(([to, l, Icon]) => <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive || (to === '/assessments' && pathname.startsWith('/assignments')) ? 'active' : undefined)}><Icon size={18} aria-hidden="true" />{l}</NavLink>)}</Fragment>)}</nav><Link className="side-me" to="/account"><Avatar name={user.name} /><span><b>{user.name}</b><small>{roleOf(user)}</small></span></Link></aside>
     <div className="frame"><header className="bar no-print"><button className="menu-btn" aria-label="Menu" aria-expanded={menu} aria-controls="side" onClick={() => setMenu(!menu)}><Menu size={21} /></button><Topbar user={user} theme={theme} setTheme={setTheme} onLogout={onLogout} /></header>
-      <main id="main"><OfflineBar /><Safety at={pathname}>{children}</Safety><footer className="app-foot no-print"><LegalLinks /></footer></main></div></div></>;
+      <main id="main"><OfflineBar /><Safety at={pathname}>{children}</Safety></main></div></div></>;
 }
 
 export default function Inside({ user, onLogout, theme, setTheme }) {

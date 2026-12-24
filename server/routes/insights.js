@@ -87,20 +87,21 @@ r.get('/reports/topics', staff, async (req, res) => {
 /** What each instructor has on their desk. Work done and work waiting, no ranking of people. */
 r.get('/reports/instructors', admin, async (req, res) => {
   const [f] = await base(req);
-  const own = (sql) => `(select count(*)::int from ${sql})`, mine = 'sees_course(u.id, c.id) and not c.archived';
+  const TESTS = (x) => `(not exists (select 1 from assessment_batches y where y.assessment_id=${x}) or exists (select 1 from assessment_batches y where y.assessment_id=${x} and teaches_in(u.id, c.id, y.batch_id)))`;
+  const own = (sql) => `(select count(*)::int from ${sql})`, mine = 'teaches_in(u.id, c.id) and not c.archived';
   const rows = await many(`select u.id, u.name, u.email, d.code as department, coalesce((select string_agg(c.code || coalesce(' ' || (select string_agg(b.name, ' + ' order by b.name) from batches b where b.course_id=c.id and b.instructor_id=u.id), ''), ', ' order by c.code) from courses c where ${mine}), '') as courses,
-      ${own(`enrollments e join courses c on c.id=e.course_id where ${mine} and sees_seat(u.id, c.id, e.student_id)`)} as seats,
+      ${own(`enrollments e join courses c on c.id=e.course_id where ${mine} and teaches_in(u.id, c.id, e.batch_id)`)} as seats,
       ${own(`materials m join courses c on c.id=m.course_id where ${mine}`)} as materials,
-      ${own(`class_sessions s join courses c on c.id=s.course_id where ${mine} and sees_batch(u.id, c.id, s.batch_id) and s.starts_at < now()`)} as classes,
-      ${own(`class_sessions s join courses c on c.id=s.course_id where ${mine} and sees_batch(u.id, c.id, s.batch_id) and s.starts_at < now() and not exists (select 1 from attendance a where a.session_id=s.id)`)} as no_attendance,
-      ${own(`assessment_state s join courses c on c.id=s.course_id where ${mine} and sees_test(u.id, s.id) and s.phase in ('open','closed')`)} as tests,
-      ${own(`assessment_state s join courses c on c.id=s.course_id where ${mine} and sees_test(u.id, s.id) and s.phase='closed' and not s.released`)} as to_release,
+      ${own(`class_sessions s join courses c on c.id=s.course_id where ${mine} and teaches_in(u.id, c.id, s.batch_id) and s.starts_at < now()`)} as classes,
+      ${own(`class_sessions s join courses c on c.id=s.course_id where ${mine} and teaches_in(u.id, c.id, s.batch_id) and s.starts_at < now() and not exists (select 1 from attendance a where a.session_id=s.id)`)} as no_attendance,
+      ${own(`assessment_state s join courses c on c.id=s.course_id where ${mine} and ${TESTS('s.id')} and s.phase in ('open','closed')`)} as tests,
+      ${own(`assessment_state s join courses c on c.id=s.course_id where ${mine} and ${TESTS('s.id')} and s.phase='closed' and not s.released`)} as to_release,
       ${own(`questions q join courses c on c.id=q.course_id where ${mine} and q.status='pending'`)} as to_review,
-      ${own(`submissions x join assignments a on a.id=x.assignment_id join courses c on c.id=a.course_id where ${mine} and sees_seat(u.id, c.id, x.student_id) and x.marked_at is null`)} as to_mark,
-      ${own(`doubts d join courses c on c.id=d.course_id where ${mine} and sees_batch(u.id, c.id, d.batch_id) and d.accepted_reply is null`)} as doubts,
-      (select round((avg(extract(epoch from a.released_at - a.closes_at))/86400)::numeric,1)::float8 from assessments a where sees_test(u.id, a.id) and a.released_at > a.closes_at) as release_days,
+      ${own(`submissions x join assignments a on a.id=x.assignment_id join courses c on c.id=a.course_id where ${mine} and exists (select 1 from enrollments e where e.course_id=c.id and e.student_id=x.student_id and teaches_in(u.id, c.id, e.batch_id)) and x.marked_at is null`)} as to_mark,
+      ${own(`doubts d join courses c on c.id=d.course_id where ${mine} and teaches_in(u.id, c.id, d.batch_id) and d.accepted_reply is null`)} as doubts,
+      (select round((avg(extract(epoch from a.released_at - a.closes_at))/86400)::numeric,1)::float8 from assessments a join courses c on c.id=a.course_id where teaches_in(u.id, c.id) and ${TESTS('a.id')} and a.released_at > a.closes_at) as release_days,
       (select max(created_at) from activity a where a.user_id=u.id) as last_seen
-    from users u left join departments d on d.id=u.department_id where u.role='instructor' and u.active and sees_person($1, u.id) and ($3=0 or u.department_id=$3) and ($2='' or u.name ilike '%'||$2||'%') order by u.name limit 1000`, [req.user.id, f.search, departmentOf(req)]);
+    from users u left join departments d on d.id=u.department_id where is_teacher(u.id) and u.active and sees_person($1, u.id) and ($3=0 or u.department_id=$3) and ($2='' or u.name ilike '%'||$2||'%') order by u.name limit 1000`, [req.user.id, f.search, departmentOf(req)]);
   send(res, f, 'instructors', ['Name', 'Department', 'Courses', 'Students', 'Materials', 'Classes held', 'Without attendance', 'Tests', 'To release', 'Questions to review', 'Work to mark', 'Open doubts', 'Days until results'], rows,
     (x) => [x.name, x.department ?? '', x.courses, x.seats, x.materials, x.classes, x.no_attendance, x.tests, x.to_release, x.to_review, x.to_mark, x.doubts, x.release_days ?? '']);
 });
@@ -112,7 +113,8 @@ r.get('/admin/users/:id/profile', admin, async (req, res) => {
   const p = [u.id], out = { ...u,
     activity: await many('select id, action, detail, created_at from activity where user_id=$1 order by id desc limit 30', p),
     sign_ins: await many('select ok, device, at from sign_ins where user_id=$1 order by id desc limit 10', p) };
-  if (u.role === 'instructor') out.courses = await many('select c.id, c.code, c.title, b.name as section, (select count(*)::int from enrollments e where e.course_id=c.id and (b.id is null or e.batch_id=b.id)) as students from courses c left join batches b on b.course_id=c.id and b.instructor_id=$1 where (c.instructor_id=$1 or b.id is not null) and not c.archived order by c.code, b.name', p);
+  if (u.role !== 'student') out.courses = await many('select c.id, c.code, c.title, b.name as section, (select count(*)::int from enrollments e where e.course_id=c.id and (b.id is null or e.batch_id=b.id)) as students from courses c left join batches b on b.course_id=c.id and b.instructor_id=$1 where (c.instructor_id=$1 or b.id is not null) and not c.archived order by c.code, b.name', p);
+  if (u.role === 'admin' && !out.courses.length) delete out.courses;
   if (u.role === 'student') {
     out.courses = await many(`select c.id, c.code, c.title, b.name as batch, (select round(avg(t.pct)::numeric,1)::float8 from attempts t join assessments a on a.id=t.assessment_id where a.course_id=c.id and t.student_id=$1 and t.counts and t.submitted_at is not null) as average,
         (select ${CAME('x')} from attendance x join class_sessions s on s.id=x.session_id where x.student_id=$1 and s.course_id=c.id) as attendance,

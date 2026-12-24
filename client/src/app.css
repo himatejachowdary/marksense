@@ -24,7 +24,6 @@ thead th { border-bottom: 1px solid var(--line); font-weight: 600; } td { font-v
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin: 0 0 20px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--line); gap: 1px; } .stats > div { padding: 15px 20px 14px; display: flex; flex-direction: column; background: var(--paper); } .stats dt { color: var(--soft); order: -1; } .stats dd { margin: 3px 0 0; font-size: 1.75rem; font-weight: 500; letter-spacing: -.03em; line-height: 1.15; font-variant-numeric: tabular-nums; } .stats .warn dd { color: var(--red); }
 .empty { padding: 2px 0 4px; color: var(--soft); } .empty p { margin: 0; max-width: 60ch; } .empty .btn { margin-top: 12px; }
 .app .tabs { gap: 22px; margin-bottom: 20px; } .app .tabs button { padding: 9px 0; white-space: nowrap; border-bottom-width: 2px; } .app .tabs button:hover { color: var(--ink); } .app .tabs button[aria-current] { border-color: var(--accent); font-weight: 550; } .tabs .count { margin-left: 7px; padding: 1px 7px; border-radius: 10px; background: var(--brand-tint); font-size: .8rem; }
-.app-foot { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); }
 
 /* a test, as a slip */
 .ticket { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px 18px; background: var(--paper); } .home .ticket { width: 340px; flex: none; } .ticket > small { display: block; } .ticket h2, .ticket h3 { font-size: 1.05rem; font-weight: 550; margin: 2px 0 12px; } .ticket dl { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 14px; padding: 10px 0; border-block: 1px solid var(--line); } .ticket dt { font-size: .85rem; color: var(--soft); } .ticket dd { margin: 0; font-weight: 600; }
@@ -84,7 +83,7 @@ thead th { border-bottom: 1px solid var(--line); font-weight: 600; } td { font-v
 }
 @media (max-width: 520px) { td .avatar { display: none; } .sheet, .sheet tbody { display: block; } .sheet thead { display: none; } .sheet tr { display: grid; border-bottom: 1px solid var(--line); padding: 10px 0; } .sheet td { border: 0; padding: 4px 0; } .marks4 { display: flex; } .marks4 label { flex: 1; } .marks4 span { min-width: 0; } }
 @media (prefers-reduced-motion: no-preference) { .side { transition: transform .18s ease-out, visibility .18s; } }
-@media print { .side, .bar, .app-foot { display: none !important; } .app { display: block; } }
+@media print { .side, .bar { display: none !important; } .app { display: block; } }
 .stats dt::first-letter { text-transform: uppercase; }
 .seg button { white-space: nowrap; }
 .recent i, .scroll { position: relative; }

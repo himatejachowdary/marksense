@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { date, useLoad } from '../api.js';
 import { Logo } from '../session.jsx';
-import { LegalLinks } from './Legal.jsx';
 
 export function CodeForm() {
   const go = useNavigate();
@@ -13,7 +12,7 @@ export default function Verify({ framed }) {
   const { code } = useParams();
   useEffect(() => { document.title = 'Certificate · Marksense'; }, []);
   const inner = code ? <Check key={code} code={code} /> : <div className="legal"><h1>Check a certificate</h1><p>Enter the code printed at the bottom of a Marksense certificate.</p><CodeForm /></div>;
-  return framed ? inner : <div className="legal-page"><header className="no-print"><Link to="/" aria-label="Marksense home"><Logo /></Link><Link className="btn" to="/login">Sign in</Link></header><main>{inner}<LegalLinks /></main></div>;
+  return framed ? inner : <div className="legal-page"><header className="no-print"><Link to="/" aria-label="Marksense home"><Logo /></Link><Link className="btn" to="/login">Sign in</Link></header><main>{inner}</main></div>;
 }
 function Check({ code }) {
   const { data: c, error } = useLoad(`/verify/${encodeURIComponent(code)}`);

@@ -2,7 +2,14 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 
 // The website can live at another address than the API (Firebase Hosting and Render). VITE_API_URL is set in that build only.
 // There the session is kept here and sent as a header; everywhere else it is a cookie that scripts cannot read.
-const AWAY = import.meta.env.VITE_API_URL?.replace(/\/$/, '') ?? '';
+// The public demo has an address and a server of its own, so nobody's sign-in at the real college is touched by it.
+const DEMO = { site: 'https://marksense-demo.web.app', api: 'https://marksense-demo.onrender.com' };
+export const demoSite = window.location.hostname.startsWith('marksense-demo');
+export const demoHere = demoSite || import.meta.env.DEV; // a local copy has the sample college too
+export const demoUrl = demoHere ? '/demo' : `${DEMO.site}/demo`, mainSite = 'https://marksense.web.app';
+const AWAY = window.location.origin === DEMO.site ? DEMO.api : import.meta.env.VITE_API_URL?.replace(/\/$/, '') ?? '';
+/** Its server sleeps as well. It starts while somebody reads the front page. */
+export const wakeDemo = () => { if (apart && !demoHere) fetch(`${DEMO.api}/api/health`, { mode: 'no-cors' }).catch(() => {}); };
 /** The session, unless its time is over: then nobody has to wait for the server to hear that. */
 const session = () => {
   const t = AWAY ? localStorage.getItem('session') : null;

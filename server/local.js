@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-if (!process.env.DATABASE_URL && process.env.FIRESTORE !== 'on') {
+if (!process.env.DATABASE_URL && process.env.FIRESTORE !== 'on' && process.env.DEMO !== 'on') {
   const dir = (process.env.PGLITE_DIR ??= '.data/pg');
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   oneAtATime(`${dir}.lock`);

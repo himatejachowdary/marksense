@@ -5,12 +5,14 @@ A student learning and performance analytics platform. Instructors manage course
 Built for the DIGIT IT internship technical assignment, December 2026.
 
 - **Candidate:** YOUR FULL NAME, YOUR ROLL NUMBER
-- **Live application:** https://marksense.web.app
+- **Live application:** https://marksense.web.app (choose **Try demo** to look around)
 - **Demonstration video:** ADD URL
 
 ## Test accounts
 
-These people belong to the sample college, which a fresh copy fills in by itself: start it as described under *Run it on your computer* and sign in there. https://marksense.web.app holds a real college, so it has no sample people and these accounts do not work on it.
+Open https://marksense.web.app and choose **Try demo**, then a role. That is a sample college at an address of its own, https://marksense-demo.web.app, where these accounts also work by hand on the login page. A copy on your computer has the same college. The login page of marksense.web.app belongs to the real college and does not know them.
+
+The demo stores nothing: about 15 minutes after the last visitor it falls asleep, and it starts afresh with sample data dated to that day. The first visitor after a pause waits up to a minute.
 
 The password for all of them is `Marksense#2026`.
 
@@ -34,7 +36,7 @@ The demo admin is public, so it manages only fictional people and those it adds 
 3. *Arvind:* release the results of Operating Systems Unit Test 2. Only then can students see scores and answers.
 4. *Two windows:* start a test as a student. As its instructor, open the test's **Live view** and press **+5 min**. The student's clock changes within a second or two. Close the test and release the results: the student's page shows them without a refresh.
 5. *Reports:* in the **Tests** tab, open Unit Test 1 and look at its Summary, Questions and To check tabs. Then try the **Watch list**, which says why each student is on it.
-6. *Head of department* (`hod.ds@`): open the department. **Who teaches what** is a grid of subjects and sections; choose an instructor in a cell. That person now sees this subject for this section only.
+6. *Head of department* (`hod.ds@`): open the department. **Who teaches what** is a grid of subjects and sections; choose an instructor in a cell. That person now sees this subject for this section only. The head can choose themself too: an admin may teach, and finds **Your classes** on the overview.
 7. *Admin:* choose **Add instructor**, tick a course and set a first password. Sign in as that person: they must choose their own password before anything else opens.
 
 ## Run it on your computer
@@ -230,7 +232,7 @@ Also: search across everything (Ctrl K), dark mode, source check for AI question
 
 | Tool | What it does |
 |---|---|
-| Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and these have sections such as Alpha, Beta and Gamma. One main admin sees everything; a head of department manages only their own |
+| Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and these have sections such as Alpha, Beta and Gamma. One main admin sees everything; a head of department manages only their own Admins can teach as well: an instructor who becomes the head keeps their classes. |
 | Who teaches what | An instructor is chosen for each subject **and** section, and sees only those students. Assessments, written work, polls and announcements go to one section, several or the whole course |
 | Classes and attendance | A timetable with a register for each class. Everyone starts as present, so only the exceptions are marked |
 | Setting an assessment | One window in four steps: for whom, questions, time and rules, check. The main admin picks the branch, then the course and its sections; an instructor starts at their own courses. Every question is shown with its right answer before anything is set |
@@ -292,7 +294,7 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 - Because ten wrong tries close an address, somebody could keep a known address closed on purpose. Demo accounts are exempt.
 - The limit on requests per network is kept in memory, so it applies per server instance.
 - The built-in local database takes one program at a time. A second start stops with a message instead of damaging the data.
-- Demo accounts are shared. The demo admin cannot reach real people, but it still sees all courses and reports. For real classes, start with `SEED_DEMO=false`. `SEED_DEMO=remove` takes the sample college out of a database that is already in use and keeps real people and their work.
+- Demo accounts are shared, so visitors at the same time see each other's changes. The demo admin cannot reach real people, but it still sees all courses and reports. For real classes, start with `SEED_DEMO=false`. `SEED_DEMO=remove` takes the sample college out of a database that is already in use and keeps real people and their work.
 - The policies have not been reviewed by a lawyer, and people under 18 cannot be given real accounts, because parental permission cannot be verified.
 - Brevo's free plan limits how many emails go out each day. New timetable entries, polls and materials are shown in the app only.
 - The free server sleeps when nobody visits and needs up to a minute to start. The website does not wait for it: the starting page opens at once, and a signed-in person sees the pages they saw last, with a note that new numbers are on their way. Signing in and every change do wait. To make that possible the browser keeps a copy of the overview pages for a week, until the person signs out.
