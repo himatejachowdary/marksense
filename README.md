@@ -369,7 +369,6 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 - Emails can land in spam, because the free setup has no sending domain of its own.
 - Deactivating or erasing somebody ends their access here, but their sign-in record in Firebase has to be deleted in the Firebase console.
 - The sample test on the starting page is marked in the browser. The real tests never are.
-- The live view asks the server every five seconds and does not push.
 
 ## AI usage declaration
 
