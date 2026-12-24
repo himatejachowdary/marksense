@@ -1,3 +1,4 @@
+import { ANSWERED } from './answers.js';
 import { many } from './db.js';
 
 // Signs that a paper deserves a second look. Each one has an innocent explanation too,
@@ -11,17 +12,17 @@ export async function checkPapers(assessmentIds) {
   const out = new Map();
   if (!assessmentIds.length) return out;
   const papers = await many(
-    `select t.id, t.assessment_id, t.student_id, t.focus_losses, t.pct, t.review, u.name, extract(epoch from t.submitted_at - t.started_at)::int as used, jsonb_array_length(t.layout) as questions
+    `select t.id, t.assessment_id, t.student_id, t.focus_losses, t.pct, t.review, t.submitted_at, u.name, extract(epoch from t.submitted_at - t.started_at)::int as used, jsonb_array_length(t.layout) as questions
      from attempts t join users u on u.id=t.student_id where t.assessment_id = any($1::int[]) and t.submitted_at is not null`, [assessmentIds]);
   const events = await many(
     `select e.attempt_id, e.kind, count(*)::int as n, coalesce(sum(e.seconds),0)::int as seconds from attempt_events e join attempts t on t.id=e.attempt_id
      where t.assessment_id = any($1::int[]) group by e.attempt_id, e.kind`, [assessmentIds]);
   const wrong = await many(
-    `select an.attempt_id, an.question_id, an.chosen from answers an join attempts t on t.id=an.attempt_id
-     where t.assessment_id = any($1::int[]) and t.submitted_at is not null and an.chosen is not null and not an.is_correct`, [assessmentIds]);
+    `select an.attempt_id, an.question_id, coalesce(an.chosen::text, an.reply::text) as given from answers an join attempts t on t.id=an.attempt_id
+     where t.assessment_id = any($1::int[]) and t.submitted_at is not null and ${ANSWERED('an')} and not an.is_correct`, [assessmentIds]);
   const ev = {}, slips = {};
   for (const e of events) (ev[e.attempt_id] ??= {})[e.kind] = e;
-  for (const w of wrong) (slips[w.attempt_id] ??= new Map()).set(w.question_id, w.chosen);
+  for (const w of wrong) (slips[w.attempt_id] ??= new Map()).set(w.question_id, w.given);
 
   for (const p of papers) {
     const e = ev[p.id] ?? {}, signs = [];
@@ -45,10 +46,14 @@ export async function checkPapers(assessmentIds) {
   for (const r of out.values()) { r.level = r.weight >= 3 ? 2 : r.weight ? 1 : 0; delete r.weight; }
   return out;
 }
-/** Papers nobody has looked at yet and that need a close look, per test, among the students this person sees. */
-export async function flagged(assessmentIds, uid) {
-  const n = {};
+/** Papers nobody has looked at yet and that need a close look, per test, among the students this person sees: { test id: { n, at } }. */
+export async function oddPapers(assessmentIds, uid) {
+  const out = {};
   const seen = new Set((await many('select t.id from attempts t join assessments a on a.id=t.assessment_id where a.id = any($1::int[]) and sees_seat($2, a.course_id, t.student_id)', [assessmentIds, uid])).map((x) => x.id));
-  for (const r of (await checkPapers(assessmentIds)).values()) if (r.level === 2 && !r.review && seen.has(r.paper.id)) n[r.paper.assessment_id] = (n[r.paper.assessment_id] ?? 0) + 1;
-  return n;
+  for (const r of (await checkPapers(assessmentIds)).values()) if (r.level === 2 && !r.review && seen.has(r.paper.id)) {
+    const o = out[r.paper.assessment_id] ??= { n: 0, at: r.paper.submitted_at };
+    o.n++; if (r.paper.submitted_at > o.at) o.at = r.paper.submitted_at;
+  }
+  return out;
 }
+export const flagged = async (ids, uid) => Object.fromEntries(Object.entries(await oddPapers(ids, uid)).map(([k, x]) => [k, x.n]));

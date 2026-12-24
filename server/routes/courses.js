@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { many, one, log } from '../db.js';
 import { allow } from '../auth.js';
-import { BatchIds, check, courseFor, fail, id, targets, text } from '../http.js';
+import { BatchIds, check, courseFor, fail, id, sitting, targets, text } from '../http.js';
 import { askMaterial } from '../ai.js';
 import { PROGRESS } from '../analytics.js';
 import { publish } from '../live.js';
@@ -135,6 +135,7 @@ r.delete('/materials/:id', staff, async (req, res) => {
 r.post('/materials/:id/ask', async (req, res) => {
   const { question } = check(z.object({ question: text(400, 3) }), req.body);
   const m = await materialFor(req.user, req.params.id);
+  if (await sitting(req.user, m.course_id)) fail(409, 'You can ask again once you have handed in the test you are sitting.');
   if ((m.body ?? '').trim().length < 40) fail(409, 'This material has no text to search.');
   const used = await one(`select count(*)::int as n from activity where user_id=$1 and action='ai.ask' and created_at > now() - interval '24 hours'`, [req.user.id]);
   if (used.n >= 30) fail(429, 'You can ask 30 questions a day. Try again tomorrow.');

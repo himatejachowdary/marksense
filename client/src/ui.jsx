@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useServer } from './api.js';
 
 export const Avatar = ({ name }) => <span className="avatar" aria-hidden="true">{name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>;
 /** The top of each role's first page: one sentence about today, and the thing to do next. */
@@ -136,9 +135,9 @@ export function Bands({ bands }) {
     <figcaption>Number of results in each ten-point band</figcaption></figure>;
 }
 
-/** The free server sleeps when nobody visits. Where somebody has to wait for it, say so. */
+/** For the few places where somebody has to wait for the first answer: signing in and opening the demo. */
 export function Waking() {
-  const [slow, setSlow] = useState(false), server = useServer();
-  useEffect(() => { const t = setTimeout(() => setSlow(true), 5000); return () => clearTimeout(t); }, []);
-  return slow || server === 'waking' ? <span className="waking" role="status">The server was asleep and is starting. This can take a minute.</span> : null;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 4000); return () => clearTimeout(t); }, []);
+  return slow ? <span className="waking" role="status">Getting everything ready. The first time can take up to a minute.</span> : null;
 }

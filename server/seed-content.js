@@ -252,3 +252,40 @@ export const PENDING = [
   { topic: 'Transactions', difficulty: 'easy', text: 'What does isolation guarantee?', options: ['Committed data survives a crash', "Transactions do not see each other's unfinished work", 'All statements take effect or none do', 'Every table has a primary key'], correct: 0, explanation: 'Isolation keeps transactions that run together from seeing unfinished changes.', quote: 'Isolation protects committed data from being lost.', verified: false },
   { topic: 'Indexing', difficulty: 'medium', text: 'When is a covering index most useful?', options: ['When a table has no primary key', 'When rows are inserted very often', 'When a query needs only columns held in the index', 'When a column has only two values'], correct: 2, explanation: 'The database can answer from the index alone, without reading the table.', quote: 'A covering index is an index that holds every column a query needs, so the table itself is not read.', verified: true },
 ];
+
+/** Questions with several right answers or a number, for the lab quiz. The last one of each course is for practice. */
+export const MORE = {
+  CS301: [
+    ['SQL Queries and Joins', 'multi', 'Which of these statements change the rows of a table?', ['UPDATE', 'SELECT', 'DELETE', 'INSERT', 'EXPLAIN'], [0, 2, 3], 'SELECT and EXPLAIN only read.', 'easy'],
+    ['SQL Queries and Joins', 'number', 'Table `authors` has 4 rows and table `books` has 6. How many rows does this return?\n```\nSELECT *\nFROM authors CROSS JOIN books;\n```', [], { value: 24, within: 0 }, 'A cross join pairs every row of one table with every row of the other: 4 × 6.', 'medium'],
+    ['Transactions', 'multi', 'Which of these are part of ACID?', ['Atomicity', 'Availability', 'Isolation', 'Durability', 'Indexing'], [0, 2, 3], 'The fourth one is consistency.', 'easy'],
+    ['Indexing', 'number', 'A B-tree index has 3 levels and is not in memory. One more read fetches the row itself. How many page reads does one lookup need?', [], { value: 4, within: 0 }, 'One page for each level and one for the row.', 'hard'],
+    ['Normalisation', 'single', 'A table in third normal form is also in second normal form.', ['True', 'False'], 0, 'Each normal form includes the ones before it.', 'easy'],
+    ['Normalisation', 'multi', 'Which problems does normalisation reduce?', ['The same fact stored twice', 'Updates that miss a row', 'Slow disks', 'Facts lost when a row is deleted'], [0, 1, 3], 'It arranges facts. It does not change the hardware.', 'medium'],
+  ],
+  CS302: [
+    ['CPU Scheduling', 'number', 'Three jobs arrive together and run first come, first served for 6, 3 and 9 ms. What is the average waiting time in ms?', [], { value: 5, within: 0.01 }, 'They wait 0, 6 and 9 ms, which is 15 ms over 3 jobs.', 'medium'],
+    ['Synchronisation', 'multi', 'Which conditions have to hold together for a deadlock?', ['Mutual exclusion', 'Hold and wait', 'Starvation', 'No preemption', 'Circular wait'], [0, 1, 3, 4], 'Breaking any one of the four prevents it. Starvation is another problem.', 'medium'],
+    ['Memory Management', 'number', 'Pages have 4 KB. How many pages does a process of 18 KB need?', [], { value: 5, within: 0 }, '18 / 4 is 4.5, and a page cannot be given in halves.', 'easy'],
+    ['Processes and Threads', 'multi', 'What do the threads of one process share?', ['The heap', 'The stack', 'Open files', 'The program counter'], [0, 2], 'Each thread has its own stack and program counter.', 'medium'],
+    ['Processes and Threads', 'single', 'A crash in one process can overwrite the memory of another one.', ['True', 'False'], 1, 'Each process has its own address space.', 'easy'],
+    ['CPU Scheduling', 'multi', 'Which of these schedulers can take the CPU away from a running job?', ['Round robin', 'First come, first served', 'Shortest remaining time first'], [0, 2], 'First come, first served lets each job finish.', 'medium'],
+  ],
+  CS210: [
+    ['Data Types', 'number', 'What does this print?\n```\nx = [1, 2, 3, 4, 5]\nprint(sum(x[1:4]))\n```', [], { value: 9, within: 0 }, 'The slice has the items at 1, 2 and 3, which are 2, 3 and 4.', 'easy'],
+    ['Data Types', 'multi', 'Which of these types can be changed after creation?', ['list', 'tuple', 'dict', 'str', 'set'], [0, 2, 4], 'Tuples and strings stay as they are.', 'easy'],
+    ['Functions', 'number', 'What does `f(3)` return?\n```\ndef f(n):\n    return 1 if n == 0 else n * f(n - 1)\n```', [], { value: 6, within: 0 }, '3 × 2 × 1 × 1.', 'medium'],
+    ['Files and Exceptions', 'multi', 'Which blocks run when no exception is raised?', ['try', 'except', 'else', 'finally'], [0, 2, 3], 'Only except waits for an exception.', 'medium'],
+    ['Object-Oriented Python', 'single', '`__init__` creates the object and returns it.', ['True', 'False'], 1, 'It fills an object that exists already, and returns nothing.', 'hard'],
+    ['Functions', 'multi', 'Which calls are allowed for `def g(a, b=2)`?', ['g(1)', 'g(1, 3)', 'g(b=3)', 'g(a=1, b=3)'], [0, 1, 3], 'The parameter a has no default, so it must be given.', 'medium'],
+  ],
+};
+/** Hand-ins that read like students wrote them. In each course the first and the last one are the same work. */
+export const HANDED = {
+  CS301: ['For the join I list each customer with the orders from the last month, joined on customer_id. An index on orders(customer_id) helps, because without it the database reads the whole order table for every customer. The aggregate counts orders per product, so an index on order_items(product_id) lets it group without sorting first. The subquery finds products that were never sold, and the same index answers that as well.',
+    'My first query joins books and loans to see who has which book. I would index loans.book_id. The second one uses AVG on the price for each category. I do not think an index helps there since every row is needed anyway. The third one asks for customers above the average spending with a subquery in WHERE.'],
+  CS302: ['The printer is held by one process while it waits for the scanner, and another process holds the scanner while it waits for the printer. So hold and wait is true, and together with the circular wait it blocks both of them for ever. I remove hold and wait: each process has to ask for the printer and the scanner in one request, and it gets both or none of them.',
+    'I think the condition is no preemption, because nobody can take the printer away from a process that has it. If the system takes it back after ten seconds and gives it to the next one, the ring is broken. The job that lost it starts again later.'],
+  CS210: ['I put the open call into a try block and catch FileNotFoundError, then print which file is missing and leave with exit code 1. For the empty file I check whether the list of words has any items before counting. If it is empty the program says that there is nothing to count. I tested it with a missing path, an empty file and the normal text.',
+    'The program first asks os.path.exists and prints a message if the file is not there. For an empty file the Counter is empty, so I show "no words found". I also strip punctuation now because "the," and "the" were two words before.'],
+};

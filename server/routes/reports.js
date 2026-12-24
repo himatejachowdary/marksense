@@ -6,6 +6,7 @@ import { check, courseFor, fail, id } from '../http.js';
 import { picked } from '../scope.js';
 import { sweepExpired } from '../grading.js';
 import { SITTERS, recommendations, register, releasedResults, studentBasics, studyOf, topicMastery } from '../analytics.js';
+import { matchesFor } from '../alike.js';
 import { checkPapers, flagged } from '../integrity.js';
 import { toCsv } from '../csv.js';
 import { resultDetail } from './student.js';
@@ -39,7 +40,13 @@ r.get('/teach/dashboard', staff, async (req, res) => {
   ];
   const recent = await many(`select s.id, s.title, c.code from assessment_state s join courses c on c.id=s.course_id where s.status='published' and s.opens_at <= now() and s.closes_at > now() - interval '60 days' and ${mine} and sees_test($2, s.id)`, p);
   const flags = await flagged(recent.map((x) => x.id), req.user.id);
-  res.json({ pending, toRelease, live, courses, risk, flags: recent.filter((x) => flags[x.id]).map((x) => ({ ...x, n: flags[x.id] })) });
+  res.json({ pending, toRelease, live, courses, risk, flags: recent.filter((x) => flags[x.id]).map((x) => ({ ...x, n: flags[x.id] })), copies: (await matchesFor(req.user.id, { open: true })).length });
+});
+/** Everything a person has to look at twice: written work that is alike, and test papers with unusual signs. */
+r.get('/checks', staff, async (req, res) => {
+  const tests = await many(`select s.id, s.title, s.closes_at, c.code from assessment_state s join courses c on c.id=s.course_id where s.status='published' and s.opens_at <= now() and not c.archived and sees_course($1, c.id) and sees_test($1, s.id) order by s.closes_at desc limit 200`, [req.user.id]);
+  const flags = await flagged(tests.map((x) => x.id), req.user.id);
+  res.json({ work: await matchesFor(req.user.id), tests: tests.filter((x) => flags[x.id]).map((x) => ({ ...x, n: flags[x.id] })) });
 });
 
 r.get('/courses/:id/register', staff, async (req, res) => {

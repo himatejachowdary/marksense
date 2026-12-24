@@ -54,7 +54,7 @@ Add them on Render under **Environment**. The app works without them.
 
 | For | Names | Where from |
 |---|---|---|
-| Real AI questions | `GEMINI_API_KEY` | https://aistudio.google.com, **Get API key**. For another provider, such as https://console.groq.com, set `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` instead |
+| Real AI questions | `GEMINI_API_KEY`, or without Render: sign in as the main admin, open **System** and enter the key there | https://aistudio.google.com, **Get API key**. For another provider, such as https://console.groq.com, set `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` instead |
 | Check against scripts | `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET` | https://www.google.com/recaptcha/admin: type **v3**, domains `marksense.web.app`, `marksense-api.onrender.com` and `localhost` |
 | Contact on the privacy page | `CONTACT_EMAIL` | an address you are happy to show publicly |
 

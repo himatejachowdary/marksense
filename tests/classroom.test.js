@@ -113,7 +113,8 @@ test('the system page is for admins and shows no secrets', async () => {
   assert.equal((await teacher.get('/admin/system')).status, 403);
   const { data, raw } = await admin.get('/admin/system');
   assert.equal(data.days.length, 14);
-  assert.doesNotMatch(raw, /postgres:|https?:|key/i);
+  assert.equal(data.ai_key, null);
+  assert.doesNotMatch(raw, /postgres:|https?:|AIza|secret|password/i);
 });
 
 test('today, export and erasure cover the new records', async () => {

@@ -1,6 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import path from 'node:path';
 import fs from 'node:fs';
 import { demoOn, init, one } from './db.js';
@@ -10,6 +11,7 @@ import { lineFor } from './signal.js';
 import * as store from './store.js';
 import { z } from 'zod';
 import { aiReady, aiLabel } from './ai.js';
+import { loadSettings } from './settings.js';
 import accounts from './routes/accounts.js';
 import courses from './routes/courses.js';
 import questions from './routes/questions.js';
@@ -38,7 +40,7 @@ app.use('/api', (req, _res, next) => { if (!['GET', 'HEAD'].includes(req.method)
 app.use(express.json({ limit: '400kb' }));
 app.use(cookieParser());
 
-app.use('/api', async (_req, res, next) => { res.set('Cache-Control', 'no-store'); await init(); next(); });
+app.use('/api', async (_req, res, next) => { res.set('Cache-Control', 'no-store'); await init(); await loadSettings(); next(); });
 if (store.storeOn()) app.use('/api', (req, res, next) => {
   if (store.state().stale) return res.status(503).json({ error: 'The server was just updated. Please try again in a few seconds.' });
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
@@ -55,6 +57,10 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api', accounts.open);
 app.use('/api', publicRoutes);
 app.use('/api', requireUser);
+// Far more than a person can click, so that one account cannot keep the server busy for everybody. Visitors of the demo share accounts.
+const perPerson = (limit, skip) => rateLimit({ windowMs: 60_000, limit, skip, standardHeaders: true, legacyHeaders: false, message: { error: 'That was very fast. Wait a minute and try again.' },
+  keyGenerator: (req) => (req.user.shared ? `${req.user.id} ${ipKeyGenerator(req.ip)}` : String(req.user.id)) });
+app.use('/api', perPerson(900, () => false), perPerson(240, (req) => ['GET', 'HEAD'].includes(req.method)));
 app.get('/api/live/line', (req, res) => res.json({ url: lineFor(req.user), now: Date.now() }));
 app.get('/api/live', openStream);
 app.post('/api/ticket', (req, res) => { const { path: to } = check(z.object({ path: z.string().startsWith('/api/').max(600) }), req.body); res.json({ ticket: ticketFor(req.user, to) }); });
@@ -74,6 +80,7 @@ app.use((err, _req, res, _next) => {
   if (err.code === '23505') { status = 409; message = 'That already exists. Use a different value.'; }
   if (err.code === 'P0001') { status = 409; message = 'Only approved exam questions from this course can be used.'; }
   if (err.code === 'LIMIT_FILE_SIZE') { status = 413; message = 'Files can be at most 4 MB.'; }
+  if (err.name === 'MulterError' && !status) { status = 400; message = 'This upload is too large or not complete.'; }
   if (typeof status === 'string') { status = 503; message = 'The data cannot be reached right now. Please try again in a minute.'; } // Firestore names its errors, such as PERMISSION_DENIED
   if (!status || status >= 500) console.error(err);
   res.status(status || 500).json({ error: status ? message : 'Something went wrong on our side. Please try again.', need: err.need });

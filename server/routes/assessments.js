@@ -4,9 +4,11 @@ import { many, one, log, tx } from '../db.js';
 import { allow } from '../auth.js';
 import { BatchIds, check, courseFor, fail, id, targets, text } from '../http.js';
 import { recount, sweepExpired } from '../grading.js';
+import { ANSWERED } from '../answers.js';
 import { checkPapers } from '../integrity.js';
 import { publish } from '../live.js';
 import { toCsv } from '../csv.js';
+import { QuestionIn, addQuestion, assertNotFrozen, changeQuestion, topicIn } from './questions.js';
 import { studentTests } from './student.js';
 
 const r = Router();
@@ -18,7 +20,10 @@ const AssessmentIn = z.object({
   negative_pct: z.number().int().min(0).max(100).default(0), shuffle: z.boolean().default(true),
   opens_at: z.coerce.date(), closes_at: z.coerce.date(), release_mode: z.enum(['manual', 'on_close']).default('manual'),
   max_attempts: z.number().int().min(1).max(5).default(1), guard: z.boolean().default(false),
-  questions: z.array(z.object({ id: z.number().int(), marks: z.number().int().min(1).max(20) })).max(100).default([]),
+  partial: z.boolean().default(false), draw: z.number().int().min(1).max(100).nullable().default(null), one_way: z.boolean().default(false), calculator: z.boolean().default(false),
+  entry_code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{4,12}$/, 'needs 4 to 12 letters or numbers').nullable().default(null),
+  // A question from the bank has an id. With `question` it is new, or changed (then with its id too), and goes to the bank first.
+  questions: z.array(z.object({ id: z.number().int().optional(), marks: z.number().int().min(1).max(20), question: QuestionIn.optional() }).refine((q) => q.id || q.question, 'Choose or write a question.')).max(200).default([]),
   batch_ids: BatchIds,
 }).refine((a) => a.closes_at > a.opens_at, 'The closing time must be after the opening time.');
 
@@ -67,22 +72,40 @@ r.get('/courses/:id/assessments', async (req, res) => {
   res.json(await many(`${LIST} where s.course_id=$2 and sees_test($1, s.id) order by s.opens_at desc, s.id desc`, [req.user.id, c.id]));
 });
 
-async function saveQuestions(c, assessmentId, questions) {
+/** The rules of a test as columns, so that a new one and a changed one never differ. */
+const RULES = ['title', 'instructions', 'duration_min', 'pass_pct', 'negative_pct', 'shuffle', 'opens_at', 'closes_at', 'release_mode', 'max_attempts', 'guard', 'partial', 'draw', 'entry_code', 'one_way', 'calculator'];
+const rulesOf = (b) => RULES.map((k) => b[k]);
+/** New and changed questions go to the bank, then all of them into the test. Returns their ids in order. */
+async function saveQuestions(c, course, user, assessmentId, list) {
+  const questions = [];
+  for (const { id: known, marks, question: q } of list) {
+    let qid = known;
+    if (q) {
+      const t = await topicIn(course.id, q, c);
+      if (!known) qid = (await addQuestion(course.id, t.id, { ...q, pool: 'exam' }, user.id, c)).id;
+      else {
+        if (!(await one('select 1 from questions where id=$1 and course_id=$2', [known, course.id], c))) fail(404, 'Question not found');
+        await assertNotFrozen({ id: known }, c);
+        await changeQuestion(known, t.id, { ...q, pool: 'exam' }, c);
+      }
+    }
+    questions.push({ id: qid, marks });
+  }
+  if (new Set(questions.map((q) => q.id)).size < questions.length) fail(400, 'One question is in this assessment twice.');
   await c.query('delete from assessment_questions where assessment_id=$1', [assessmentId]);
   await c.query(`insert into assessment_questions (assessment_id, question_id, position, marks)
     select $1, x.id, x.position, x.marks from jsonb_to_recordset($2::jsonb) as x(id int, position int, marks int)`,
   [assessmentId, JSON.stringify(questions.map((q, i) => ({ ...q, position: i + 1 })))]);
+  return questions.map((q) => q.id);
 }
 r.post('/courses/:id/assessments', staff, async (req, res) => {
   const c = await courseFor(req.user, req.params.id, { write: true });
   const b = check(AssessmentIn, req.body), to = targets(c, b.batch_ids);
   const row = await tx(async (t) => {
-    const a = await one(`insert into assessments (course_id,title,instructions,duration_min,pass_pct,negative_pct,shuffle,opens_at,closes_at,release_mode,max_attempts,guard)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id`,
-    [c.id, b.title, b.instructions, b.duration_min, b.pass_pct, b.negative_pct, b.shuffle, b.opens_at, b.closes_at, b.release_mode, b.max_attempts, b.guard], t);
-    await saveQuestions(t, a.id, b.questions);
+    const a = await one(`insert into assessments (course_id, ${RULES.join(', ')}) values ($1, ${RULES.map((_, i) => `$${i + 2}`).join(', ')}) returning id`, [c.id, ...rulesOf(b)], t);
+    const ids = await saveQuestions(t, c, req.user, a.id, b.questions);
     await saveBatches(t, a.id, to);
-    return a;
+    return { ...a, questions: ids };
   });
   res.status(201).json(row);
 });
@@ -90,7 +113,8 @@ r.post('/courses/:id/assessments', staff, async (req, res) => {
 r.get('/assessments/:id', staff, async (req, res) => {
   const a = await assessmentFor(req.user, req.params.id, {});
   a.choices = a.course.batches; delete a.course;
-  a.questions = await many(`select q.id, q.text, q.options, q.correct, q.difficulty, q.topic_id, t.name as topic, aq.marks
+  a.questions = await many(`select q.id, q.text, q.kind, q.options, q.correct, q.key, q.explanation, q.source_quote, q.quote_verified, q.difficulty, q.topic_id, t.name as topic, aq.marks,
+      exists (select 1 from assessment_questions x join assessments y on y.id=x.assessment_id where x.question_id=q.id and y.status='published') as frozen
     from assessment_questions aq join questions q on q.id=aq.question_id join topics t on t.id=q.topic_id
     where aq.assessment_id=$1 order by aq.position`, [a.id]);
   res.json(a);
@@ -98,15 +122,14 @@ r.get('/assessments/:id', staff, async (req, res) => {
 r.put('/assessments/:id', staff, async (req, res) => {
   const a = await assessmentFor(req.user, req.params.id);
   const b = check(AssessmentIn, req.body), to = targets(a.course, b.batch_ids);
-  await tx(async (t) => {
-    const ok = await one(`update assessments set title=$2,instructions=$3,duration_min=$4,pass_pct=$5,negative_pct=$6,shuffle=$7,opens_at=$8,closes_at=$9,release_mode=$10,max_attempts=$11,guard=$12
-      where id=$1 and status='draft' returning id`,
-    [a.id, b.title, b.instructions, b.duration_min, b.pass_pct, b.negative_pct, b.shuffle, b.opens_at, b.closes_at, b.release_mode, b.max_attempts, b.guard], t);
+  const questions = await tx(async (t) => {
+    const ok = await one(`update assessments set ${RULES.map((k, i) => `${k}=$${i + 2}`).join(', ')} where id=$1 and status='draft' returning id`, [a.id, ...rulesOf(b)], t);
     if (!ok) fail(409, 'Published assessments cannot be edited.');
-    await saveQuestions(t, a.id, b.questions);
+    const ids = await saveQuestions(t, a.course, req.user, a.id, b.questions);
     await saveBatches(t, a.id, to);
+    return ids;
   });
-  res.json({ ok: true });
+  res.json({ ok: true, questions });
 });
 r.delete('/assessments/:id', staff, async (req, res) => {
   const a = await assessmentFor(req.user, req.params.id);
@@ -119,6 +142,7 @@ r.post('/assessments/:id/publish', staff, async (req, res) => {
   if (a.status !== 'draft') fail(409, 'This assessment is already published.');
   if (!a.question_count) fail(409, 'Add at least one question before publishing.');
   if (new Date(a.closes_at) <= new Date()) fail(409, 'The closing time has already passed. Choose a later one.');
+  if (a.question_count < a.pool_count && (await one('select count(distinct marks)::int as n from assessment_questions where assessment_id=$1', [a.id])).n > 1) fail(409, 'Each student gets other questions, so all of them need the same marks.');
   const bad = await one(`select count(*)::int as n from assessment_questions aq join questions q on q.id=aq.question_id where aq.assessment_id=$1 and q.status <> 'approved'`, [a.id]);
   if (bad.n) fail(409, `${bad.n === 1 ? 'One question is' : `${bad.n} questions are`} not approved yet. Review before publishing.`);
   await one("update assessments set status='published' where id=$1 returning id", [a.id]);
@@ -175,15 +199,23 @@ r.get('/assessments/:id/results', staff, async (req, res) => {
   // a good question is answered right more often by the stronger half.
   const items = await many(
     `with done as (select id, ntile(2) over (order by pct desc, id) as half from attempts where assessment_id=$1 and submitted_at is not null and counts and sees_seat($2, $3, student_id, $4))
-     select q.id, q.text, q.options, q.correct, tp.name as topic, q.difficulty,
+     select q.id, q.text, q.kind, q.options, q.correct, q.key, tp.name as topic, q.difficulty,
        count(d.id)::int as answered_by,
        count(*) filter (where an.is_correct)::int as right_count,
-       count(*) filter (where d.id is not null and an.chosen is null)::int as skipped,
-       array[count(*) filter (where an.chosen=0), count(*) filter (where an.chosen=1), count(*) filter (where an.chosen=2), count(*) filter (where an.chosen=3)]::int[] as picks,
+       count(*) filter (where d.id is not null and not ${ANSWERED('an')})::int as skipped,
+       round(avg(an.seconds) filter (where an.seconds > 0))::int as seconds,
+       coalesce(json_agg(coalesce(to_jsonb(an.chosen), an.reply)) filter (where d.id is not null and ${ANSWERED('an')}), '[]') as given,
        round(100*(coalesce(avg((coalesce(an.is_correct,false))::int) filter (where d.half=1),0) - coalesce(avg((coalesce(an.is_correct,false))::int) filter (where d.half=2),0)))::int as gap
      from assessment_questions aq join questions q on q.id=aq.question_id join topics tp on tp.id=q.topic_id
-     left join done d on true left join answers an on an.attempt_id=d.id and an.question_id=q.id
+     left join (answers an join done d on d.id=an.attempt_id) on an.question_id=q.id
      where aq.assessment_id=$1 group by q.id, tp.name, aq.position order by aq.position`, mine);
+  // How often each option was chosen. For a number: the wrong numbers that came up most.
+  for (const q of items) {
+    const times = new Map(); for (const x of q.given.flat()) times.set(x, (times.get(x) ?? 0) + 1);
+    q.picks = q.options.map((_, i) => times.get(i) ?? 0);
+    if (q.kind === 'number') q.numbers = [...times].sort((x, y) => y[1] - x[1]).slice(0, 4);
+    delete q.given;
+  }
   if (req.query.format === 'csv') {
     const marks = await many('select an.attempt_id, an.question_id, an.marks_awarded from answers an join attempts t on t.id=an.attempt_id where t.assessment_id=$1 and t.submitted_at is not null', [a.id]);
     const by = new Map(marks.map((m) => [`${m.attempt_id}-${m.question_id}`, m.marks_awarded]));

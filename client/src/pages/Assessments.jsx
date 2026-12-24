@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { LETTERS, api, dateTime, forInput, plural, post, useLoad, when } from '../api.js';
+import { api, dateTime, forInput, plural, post, useLoad, when } from '../api.js';
 import { AudienceFields, Builder, Line, forWhom, useAudience } from '../build.jsx';
 import { ConfirmButton, Empty, Field, Load, Phase, Stats, Tabs, Title, useAction } from '../ui.jsx';
-import { GenerateQuestions, PasteQuestions, QuestionEditor, TopicField, topicReady } from '../questions.jsx';
+import { TopicField, outOfForm, topicName } from '../questions.jsx';
+import { Key, Rich } from '../answer.jsx';
+import { Studio, asLine, forServer, lineProblem } from '../studio.jsx';
 import { Meter } from '../charts.jsx';
 import { useUser } from '../session.jsx';
 import { StudentTests } from './Tests.jsx';
@@ -16,7 +18,7 @@ export default function AssessmentsPage({ make }) {
   const [params, setParams] = useSearchParams();
   const kind = params.get('kind') === 'written' ? 'written' : 'tests', written = kind === 'written', here = `/assessments${written ? '?kind=written' : ''}`;
   const close = () => go(state?.from ?? here), course = Number(params.get('course')) || undefined;
-  return <><Title sub={staff ? (written ? 'Students type answers or hand in a file, and you give the marks.' : 'Multiple choice with a clock. Marks are given by themselves.') : 'What you can sit, what is coming up, and your results.'}
+  return <><Title sub={staff ? (written ? 'Students type answers or hand in a file, and you give the marks.' : 'Tests with a clock. Marks are given by themselves.') : 'What you can sit, what is coming up, and your results.'}
       actions={staff ? <Link className="btn primary" to={`/assessments/new${written ? '?kind=written' : ''}`}>{written ? 'New written work' : 'New assessment'}</Link> : <Link className="btn" to="/calendar">Calendar</Link>}>Assessments</Title>
     <Tabs items={KINDS} value={kind} onChange={(k) => setParams(k === 'written' ? { kind: k } : {}, { replace: true })} />
     {written ? <AssignmentList /> : staff ? <StaffTests /> : <StudentTests />}
@@ -51,7 +53,7 @@ export function StaffTests({ course }) {
         {course && <><span className="grow" /><Link className="btn primary" to={`/assessments/new?course=${course.id}`} state={{ from: pathname + query }}>New assessment</Link></>}</div>
       <div className="chips" role="group" aria-label="Which ones">{STATES.map(([k, l, is]) => <button key={k} type="button" aria-pressed={f.state === k} onClick={() => setF({ ...f, state: k })}>{l} <span>{mine.filter(is).length}</span></button>)}</div>
       {list.length ? <div className="scroll"><table className="all-tests"><thead><tr><th>Assessment</th><th>For</th><th>When</th><th>Handed in</th><th className="n">Average</th><th>State</th><th /></tr></thead><tbody>{list.map((a) => { const [label, to] = NEXT[a.phase]; return <tr key={a.id}>
-        <td><Link to={`/assessments/${a.id}${a.phase === 'draft' ? '/edit' : ''}`}>{a.title}</Link><small>{!course && `${a.code} ${a.course} · `}{plural(a.question_count, 'question')} · {a.duration_min} min</small></td>
+        <td><Link to={`/assessments/${a.id}${a.phase === 'draft' ? '/edit' : ''}`}>{a.title}</Link><small>{!course && `${a.code} ${a.course} · `}{plural(a.question_count, 'question')}{a.pool_count > a.question_count && ` of ${a.pool_count}`} · {a.duration_min} min{a.entry_code && ' · code'}</small></td>
         <td>{a.sections ?? 'Whole course'}{me.main && !course && a.department_code && <small>{a.department_code}</small>}</td>
         <td>{a.phase === 'draft' ? <span className="muted">Not set yet</span> : a.phase === 'scheduled' ? `Opens ${when(a.opens_at)}` : a.phase === 'open' ? `Closes ${when(a.closes_at)}` : dateTime(a.closes_at)}</td>
         <td>{['draft', 'scheduled'].includes(a.phase) ? '–' : <span className="half"><Meter pct={a.students ? (100 * a.submissions) / a.students : 0} label={`${a.submissions} of ${a.students} handed in`} />{a.submissions}/{a.students}</span>}</td>
@@ -61,91 +63,75 @@ export function StaffTests({ course }) {
   }}</Load>;
 }
 
-const HOUR = 36e5, marksFor = (q) => (q?.difficulty === 'hard' ? 2 : 1);
-const LENGTHS = [['1 hour', HOUR], ['1 day', 24 * HOUR], ['3 days', 72 * HOUR], ['1 week', 168 * HOUR]];
-export const Options = ({ q, answers = true }) => <ol className="opts">{q.options.map((o, i) => <li key={i} className={answers && i === q.correct ? 'right' : ''}><span className={`bubble ${answers && i === q.correct ? 'on' : ''}`}>{LETTERS[i]}</span>{o}{answers && i === q.correct && <span className="sr"> (right answer)</span>}</li>)}</ol>;
+const HOUR = 36e5, LENGTHS = [['1 hour', HOUR], ['1 day', 24 * HOUR], ['3 days', 72 * HOUR], ['1 week', 168 * HOUR]];
+/** Easy to say and to type: no O and 0, no I and 1. */
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 32]).join('');
+const Group = ({ title, children }) => <section className="rule-group"><h3>{title}</h3>{children}</section>;
+const Tick = ({ on, onChange, note, children }) => <label className="tick"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /><span>{children}{note && <small>{note}</small>}</span></label>;
 
 function AssessmentBuilder({ a, start, onClose }) {
   const go = useNavigate(), [run, busy] = useAction();
   const who = useAudience({ fixed: a && { id: a.course_id, code: a.course_code, title: a.course_title, batches: a.choices }, start: a ? { sections: a.batches.length ? a.batches.map((b) => b.id) : undefined } : { course: start } });
   const cid = who.course?.id, bankPath = cid && `/courses/${cid}/questions?status=approved&pool=exam`;
   const full = useLoad(cid ? `/courses/${cid}` : null, { live: false }), stock = useLoad(bankPath || null, { live: false });
-  const course = full.data?.id === cid ? full.data : null, bank = stock.of === bankPath ? stock.data?.questions ?? [] : [], ai = stock.data?.ai;
-  const [at, setAt] = useState(a ? 1 : 0), [open, setOpen] = useState(null), [view, setView] = useState('mine'), [dirty, setDirty] = useState(false), [plain, setPlain] = useState(false);
+  const course = full.data?.id === cid ? full.data : null, bank = stock.of === bankPath ? stock.data?.questions ?? [] : [], ai = stock.of === bankPath ? stock.data?.ai : null;
+  const [at, setAt] = useState(a ? 1 : 0), [dirty, setDirty] = useState(false), [plain, setPlain] = useState(false);
   const [v, setV] = useState(() => ({ title: a?.title ?? '', instructions: a?.instructions ?? '', duration_min: a?.duration_min ?? 20, pass_pct: a?.pass_pct ?? 40, negative_pct: a?.negative_pct ?? 0, shuffle: a?.shuffle ?? true, release_mode: a?.release_mode ?? 'manual', max_attempts: a?.max_attempts ?? 1, guard: a?.guard ?? false,
+    partial: a?.partial ?? false, draw: a?.draw ?? null, entry_code: a?.entry_code ?? null, one_way: a?.one_way ?? false, calculator: a?.calculator ?? false,
     now: !a || new Date(a.opens_at) <= Date.now(), opens_at: forInput(a?.opens_at ?? Date.now() + HOUR), closes_at: forInput(a && new Date(a.closes_at) > Date.now() ? a.closes_at : Date.now() + 168 * HOUR) }));
-  // Questions and topic belong to a course. Looking at another course and coming back does not lose them.
-  const [picks, setPicks] = useState(() => (a ? { [a.course_id]: new Map(a.questions.map((q) => [q.id, q.marks])) } : {})), [topics, setTopics] = useState({});
-  const picked = picks[cid] ?? new Map(), topic = topics[cid] ?? {}, known = new Map([...(a?.questions ?? []), ...bank].map((q) => [q.id, q]));
+  // The paper and its topic belong to a course. Looking at another course and coming back does not lose them.
+  const [papers, setPapers] = useState(() => (a ? { [a.course_id]: a.questions.map(asLine) } : {})), [topics, setTopics] = useState({});
+  const list = papers[cid] ?? [], topic = topics[cid] ?? {};
   const put = (x) => { setDirty(true); setV({ ...v, ...x }); }, set = (k, n) => (e) => put({ [k]: n ? Number(e.target.value) : e.target.value });
-  const change = (fn) => { setDirty(true); setPicks((p) => { const m = new Map(p[cid]); return { ...p, [cid]: fn(m) ?? m }; }); };
-  const reload = () => { full.reload(); stock.reload(); };
-  const parts = { course, forTest: true, start: topicReady(topic) ? topic : undefined, onClose: () => setOpen(null), onSaved: (x) => { const some = [x].flat().filter((q) => q.approved); if (some.length) { change((m) => { for (const q of some) if (!m.has(q.id)) m.set(q.id, marksFor(q)); }); setView('mine'); } reload(); } };
-  const total = [...picked.values()].reduce((n, m) => n + m, 0), opens = v.now ? Date.now() : +new Date(v.opens_at), closes = +new Date(v.closes_at);
-  const timeOk = v.duration_min >= 1 && v.duration_min <= 300 && v.pass_pct >= 1 && v.pass_pct <= 100 && closes > opens && closes > Date.now();
-  const steps = [['For whom', Boolean(who.ready && v.title.trim() && course), who.course?.code], ['Questions', picked.size > 0 && [...picked.values()].every((m) => m >= 1), picked.size ? `${picked.size}, ${plural(total, 'mark')}` : ''], ['Time and rules', timeOk, `${v.duration_min || 0} min`], ['Check', false]];
-  const why = [!who.course ? '' : !who.s.ready ? 'Choose at least one section.' : !v.title.trim() ? 'Give it a title.' : '', 'Add at least one question.', closes <= opens ? 'The closing time must be after the opening time.' : closes <= Date.now() ? 'The closing time has passed.' : 'Fill in the minutes and the pass mark.', ''][at];
+  const alter = (fn) => { setDirty(true); setPapers((p) => ({ ...p, [cid]: fn(p[cid] ?? []) })); };
+  const total = list.reduce((n, x) => n + (x.marks || 0), 0), even = new Set(list.map((x) => x.marks)).size < 2, some = v.draw !== null, each = some ? Math.min(v.draw, list.length) : list.length;
+  const opens = v.now ? Date.now() : +new Date(v.opens_at), closes = +new Date(v.closes_at), broken = list.findIndex(lineProblem);
+  const wrong = closes <= opens ? 'The closing time must be after the opening time.' : closes <= Date.now() ? 'The closing time has passed.' : !(v.duration_min >= 1 && v.duration_min <= 300 && v.pass_pct >= 1 && v.pass_pct <= 100) ? 'Fill in the minutes and the pass mark.'
+    : some && !(v.draw >= 1 && v.draw <= 100) ? 'Say how many questions each student gets.' : v.entry_code !== null && !/^[a-z0-9]{4,12}$/i.test(v.entry_code) ? 'The entry code needs 4 to 12 letters or numbers.' : '';
+  const mixed = some && v.draw < list.length && !even ? 'When each student gets other questions, all of them need the same marks.' : '';
+  const steps = [['For whom', Boolean(who.ready && v.title.trim() && course), who.course?.code], ['Questions', list.length > 0 && broken < 0, list.length ? `${list.length}, ${plural(total, 'mark')}` : ''], ['Time and rules', !wrong && !mixed, `${v.duration_min || 0} min`], ['Check', false]];
+  const why = [!who.course ? '' : !who.s.ready ? 'Choose at least one section.' : !v.title.trim() ? 'Give it a title.' : '', broken < 0 ? 'Add at least one question.' : `Question ${broken + 1}: ${lineProblem(list[broken])}`, wrong || mixed, ''][at];
   const save = async (publish) => {
-    const body = { title: v.title.trim() || 'Untitled assessment', instructions: v.instructions, duration_min: v.duration_min, pass_pct: v.pass_pct, negative_pct: v.negative_pct, shuffle: v.shuffle, release_mode: v.release_mode, max_attempts: v.max_attempts, guard: v.guard, batch_ids: who.ids, opens_at: new Date(opens).toISOString(), closes_at: new Date(closes).toISOString(), questions: [...picked].map(([id, marks]) => ({ id, marks })) };
+    const { now: _n, ...rules } = v, body = { ...rules, title: v.title.trim() || 'Untitled assessment', entry_code: v.entry_code || null, batch_ids: who.ids, opens_at: new Date(opens).toISOString(), closes_at: new Date(closes).toISOString(), questions: list.map(forServer) };
     let id = a?.id;
     const ok = await run(async () => {
-      if (a) await api(`/assessments/${id}`, { method: 'PUT', body }); else id = (await post(`/courses/${cid}/assessments`, body)).id;
+      const r = await (a ? api(`/assessments/${id}`, { method: 'PUT', body }) : post(`/courses/${cid}/assessments`, body)); id ??= r.id;
+      // From here the new questions are in the bank. A second save must change them, not write them again.
+      setPapers((p) => ({ ...p, [cid]: list.map((x, i) => ({ ...x, id: r.questions[i], changed: false })) }));
       if (publish) try { await post(`/assessments/${id}/publish`); } catch (e) { if (!a) go(`/assessments/${id}/edit`, { replace: true }); throw e; }
     }, publish ? `Set for ${forWhom(who)}. They are told now.` : 'Draft saved');
     if (ok) publish ? go(`/assessments/${id}`) : onClose();
   };
-  return <Builder title={a ? 'Go on with this assessment' : 'New assessment'} steps={steps} at={at} go={setAt} ready={steps[at][1]} why={why} dirty={dirty} onClose={onClose} keep={who.ready && timeOk ? () => save(false) : null} side={at === 1 && <b>{plural(picked.size, 'question')}, {plural(total, 'mark')}</b>}
+  // A question that is half written cannot be kept, because the bank only takes whole ones.
+  const keep = who.ready && course && !wrong && broken < 0 && dirty ? () => save(false) : null;
+  return <Builder title={a ? 'Go on with this assessment' : 'New assessment'} steps={steps} at={at} go={setAt} ready={steps[at][1]} why={why} dirty={dirty} onClose={onClose} keep={keep} wide={at === 1}
       foot={<><button type="button" className="btn" disabled={busy} onClick={() => save(false)}>Save draft</button><button type="button" className="btn primary" disabled={busy || !steps.slice(0, 3).every((s) => s[1])} onClick={() => save(true)}>{busy ? 'Setting…' : 'Set assessment'}</button></>}>
     {at === 0 && <><AudienceFields a={who} /><Field label="Title"><input maxLength={200} value={v.title} onChange={set('title')} placeholder="For example: Unit 2, supervised learning" /></Field>
       {course && <TopicField none topics={course.topics} value={topic} onChange={(t) => { setDirty(true); setTopics({ ...topics, [cid]: t }); }} hint="New questions start with this topic. Each question can have another one." />}
       <Field label="Instructions"><textarea rows={3} maxLength={3000} value={v.instructions} onChange={set('instructions')} placeholder="What students read before they start. You can leave this empty." /></Field></>}
-    {at === 1 && <Questions {...{ bank, picked, known, change, view, setView, setOpen, topic, course }} loading={stock.of !== bankPath} />}
-    {at === 2 && <><fieldset className="line-group"><legend>Opens</legend><div className="seg" role="group" aria-label="Opens"><button type="button" aria-pressed={v.now} onClick={() => put({ now: true })}>As soon as it is set</button><button type="button" aria-pressed={!v.now} onClick={() => put({ now: false })}>At a set time</button></div>{!v.now && <input type="datetime-local" required aria-label="Opening time" value={v.opens_at} onChange={set('opens_at')} />}</fieldset>
-      <fieldset className="line-group"><legend>Closes</legend><input type="datetime-local" required aria-label="Closing time" value={v.closes_at} onChange={set('closes_at')} /><div className="topic-list">{LENGTHS.map(([l, ms]) => <button type="button" key={l} onClick={() => put({ closes_at: forInput(opens + ms) })}>{l} after opening</button>)}</div></fieldset>
-      <Field label="Minutes" hint="The clock of each student starts when that student starts, and a refresh does not stop it."><input type="number" min={1} max={300} required value={v.duration_min || ''} onChange={set('duration_min', true)} /></Field>
-      <Field label="Pass mark, %"><input type="number" min={1} max={100} required value={v.pass_pct || ''} onChange={set('pass_pct', true)} /></Field>
-      <Field label="Right answers" hint="Nobody sees them while the assessment is open."><select value={v.release_mode} onChange={set('release_mode')}><option value="manual">Shown when I release the results</option><option value="on_close">Shown as soon as it closes</option></select></Field>
-      <Field label="Wrong answers"><select value={v.negative_pct} onChange={set('negative_pct', true)}><option value={0}>No marks are taken away</option><option value={25}>Lose a quarter of the marks</option><option value={33}>Lose a third of the marks</option></select></Field>
-      <Field label="Attempts" hint={v.max_attempts > 1 ? 'The best attempt counts.' : ''}><select value={v.max_attempts} onChange={set('max_attempts', true)}><option value={1}>One</option>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>Up to {n}</option>)}</select></Field>
-      <fieldset className="line-group"><legend>During it</legend><label className="check"><input type="checkbox" checked={v.guard} onChange={(e) => put({ guard: e.target.checked })} />Exam mode: full screen, no copying or right click</label>
-        <label className="check"><input type="checkbox" checked={v.shuffle} onChange={(e) => put({ shuffle: e.target.checked })} />Another question order for each student</label></fieldset></>}
+    {at === 1 && (course ? <Studio key={cid} course={course} bank={bank} ai={ai} loading={stock.of !== bankPath} list={list} alter={alter} topic={topicName(course, topic)} reload={() => { full.reload(); stock.reload(); }} /> : <p className="loading" role="status">Loading the course…</p>)}
+    {at === 2 && <><Group title="When"><fieldset className="line-group"><legend>Opens</legend><div className="seg" role="group" aria-label="Opens"><button type="button" aria-pressed={v.now} onClick={() => put({ now: true })}>As soon as it is set</button><button type="button" aria-pressed={!v.now} onClick={() => put({ now: false })}>At a set time</button></div>{!v.now && <input type="datetime-local" required aria-label="Opening time" value={v.opens_at} onChange={set('opens_at')} />}</fieldset>
+        <fieldset className="line-group"><legend>Closes</legend><input type="datetime-local" required aria-label="Closing time" value={v.closes_at} onChange={set('closes_at')} /><div className="topic-list">{LENGTHS.map(([l, ms]) => <button type="button" key={l} onClick={() => put({ closes_at: forInput(opens + ms) })}>{l} after opening</button>)}</div></fieldset>
+        <Field label="Minutes" hint="The clock of each student starts when that student starts, and a refresh does not stop it."><input type="number" min={1} max={300} required value={v.duration_min || ''} onChange={set('duration_min', true)} /></Field>
+        <Field label="Attempts" hint={v.max_attempts > 1 ? 'The best attempt counts.' : ''}><select value={v.max_attempts} onChange={set('max_attempts', true)}><option value={1}>One</option>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>Up to {n}</option>)}</select></Field></Group>
+      <Group title="Marks"><Field label="Pass mark, %"><input type="number" min={1} max={100} required value={v.pass_pct || ''} onChange={set('pass_pct', true)} /></Field>
+        <Field label="Wrong answers"><select value={v.negative_pct} onChange={set('negative_pct', true)}><option value={0}>No marks are taken away</option><option value={25}>Lose a quarter of the marks</option><option value={33}>Lose a third of the marks</option></select></Field>
+        <Field label="Right answers" hint="Nobody sees them while the assessment is open."><select value={v.release_mode} onChange={set('release_mode')}><option value="manual">Shown when I release the results</option><option value="on_close">Shown as soon as it closes</option></select></Field>
+        {list.some((x) => x.kind === 'multi') && <Tick on={v.partial} onChange={(partial) => put({ partial })} note="Two of three right options get two thirds of the marks. One wrong option gets none.">Part of the marks when only some right options are chosen</Tick>}</Group>
+      <Group title="The exam"><Tick on={some} onChange={(x) => put({ draw: x ? Math.max(1, Math.min(100, Math.ceil(list.length / 2))) : null })} note="They are drawn over all topics, so neighbours get other questions of the same weight.">Each student gets only some of the questions</Tick>
+        {some && <div className="under"><label>Each student gets <input type="number" min={1} max={Math.min(100, list.length)} value={v.draw || ''} onChange={set('draw', true)} /> of {list.length}</label>{mixed && <button type="button" className="link-btn" onClick={() => alter((l) => l.map((x) => ({ ...x, marks: 1 })))}>Give every question 1 mark</button>}</div>}
+        <Tick on={v.shuffle} onChange={(shuffle) => put({ shuffle })}>Another order of questions and options for each student</Tick>
+        <Tick on={v.one_way} onChange={(one_way) => put({ one_way })} note="Students cannot look at later questions or go back to earlier ones.">One question at a time</Tick>
+        <Tick on={v.calculator} onChange={(calculator) => put({ calculator })}>A calculator on the page</Tick></Group>
+      <Group title="Safety"><Tick on={v.entry_code !== null} onChange={(x) => put({ entry_code: x ? newCode() : null })} note="Only students who are in the room can begin. You find the code in the live view.">An entry code to begin</Tick>
+        {v.entry_code !== null && <div className="under"><label>Code <input className="code-in" maxLength={12} value={v.entry_code} onChange={(e) => put({ entry_code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} /></label><button type="button" className="link-btn" onClick={() => put({ entry_code: newCode() })}>Another one</button></div>}
+        <Tick on={v.guard} onChange={(guard) => put({ guard })} note="Leaving the page, a second device and equal wrong answers are always noted.">Exam mode: full screen, no copying or right click</Tick></Group></>}
     {at === 3 && <><dl className="check-lines"><Line name="For" onEdit={() => setAt(0)}>{who.branch && <small>{who.branch}</small>}<b>{who.course.code} {who.course.title}</b>, {forWhom(who)}</Line><Line name="Title" onEdit={() => setAt(0)}>{v.title}</Line>
-        <Line name="Time" onEdit={() => setAt(2)}>{v.now ? 'Opens as soon as you set it' : `Opens ${dateTime(opens)}`}, closes {dateTime(closes)}. {plural(v.duration_min, 'minute')} to write.</Line>
-        <Line name="Rules" onEdit={() => setAt(2)}>Pass at {v.pass_pct}%. {v.negative_pct ? `A wrong answer costs ${v.negative_pct}% of its marks.` : 'Wrong answers cost nothing.'} {plural(v.max_attempts, 'attempt')}.{v.guard && ' Exam mode.'} Right answers are shown {v.release_mode === 'manual' ? 'when you release the results' : 'as soon as it closes'}.</Line></dl>
-      <div className="head-row"><h3>{plural(picked.size, 'question')}, {plural(total, 'mark')}</h3><button type="button" className="link-btn" onClick={() => setPlain(!plain)}>{plain ? 'Show the right answers' : 'See it as a student'}</button></div>
-      <ol className="q-list">{[...picked].map(([id, m]) => { const q = known.get(id); return <li key={id}>{q ? <><p>{q.text} <small>{plural(m, 'mark')}</small></p><Options q={q} answers={!plain} /></> : 'Loading…'}</li>; })}</ol>
+        <Line name="Time" onEdit={() => setAt(2)}>{v.now ? 'Opens as soon as you set it' : `Opens ${dateTime(opens)}`}, closes {dateTime(closes)}. {plural(v.duration_min, 'minute')} to write, {plural(v.max_attempts, 'attempt')}.</Line>
+        <Line name="Marks" onEdit={() => setAt(2)}>Pass at {v.pass_pct}%. {v.negative_pct ? `A wrong answer costs ${v.negative_pct}% of its marks.` : 'Wrong answers cost nothing.'} Right answers are shown {v.release_mode === 'manual' ? 'when you release the results' : 'as soon as it closes'}.</Line>
+        <Line name="The exam" onEdit={() => setAt(2)}>{[each < list.length ? `Each student gets ${each} of ${list.length} questions` : 'Every student gets all questions', v.one_way && 'one at a time, with no way back', v.calculator && 'with a calculator', v.guard && 'in full screen'].filter(Boolean).join(', ')}.{v.entry_code && <> Entry code <b className="code">{v.entry_code}</b>.</>}</Line></dl>
+      <div className="head-row"><h3>{plural(list.length, 'question')}, {plural(total, 'mark')}</h3><button type="button" className="link-btn" onClick={() => setPlain(!plain)}>{plain ? 'Show the right answers' : 'See it as a student'}</button></div>
+      <ol className="q-list">{list.map((x) => <li key={x.uid}><p><Rich text={x.text} /> <small>{plural(x.marks, 'mark')}</small></p><Key q={{ ...x, ...outOfForm(x) }} answers={!plain} /></li>)}</ol>
       <p className="hint">After you set it, the questions and rules stay as they are. Students get a message on their page and by email.</p></>}
-    {course && open === 'write' && <QuestionEditor {...parts} />}{course && open === 'paste' && <PasteQuestions {...parts} />}{course && open === 'ai' && ai && <GenerateQuestions {...parts} ai={ai} />}{course && open?.text && <QuestionEditor {...parts} q={open} />}
   </Builder>;
-}
-
-/** Step two: what is in the assessment, with the right answers, and the question bank to take more from. */
-function Questions({ bank, picked, known, change, view, setView, setOpen, topic, course, loading }) {
-  const names = [...new Set(bank.map((q) => q.topic))].sort(), wanted = topic.topic ?? course?.topics.find((t) => t.id === topic.topic_id)?.name;
-  const [f, setF] = useState({ topic: names.includes(wanted) ? wanted : '', difficulty: '', search: '' }), [many, setMany] = useState(10);
-  const shown = bank.filter((q) => (!f.topic || q.topic === f.topic) && (!f.difficulty || q.difficulty === f.difficulty) && q.text.toLowerCase().includes(f.search.toLowerCase()));
-  const up = (id) => change((m) => { const l = [...m], i = l.findIndex(([x]) => x === id); [l[i - 1], l[i]] = [l[i], l[i - 1]]; return new Map(l); });
-  const Marks = ({ id }) => <label className="marks">Marks <input type="number" min={1} max={20} required value={picked.get(id) || ''} onChange={(e) => change((m) => { m.set(id, Number(e.target.value)); })} /></label>;
-  return <><div className="add-questions"><button type="button" className="btn primary" disabled={!course} onClick={() => setOpen('write')}>Write a question</button><button type="button" className="btn" disabled={!course} onClick={() => setOpen('paste')}>Paste a question paper</button><button type="button" className="btn" disabled={!course || loading} onClick={() => setOpen('ai')}>Write with AI from a manual</button></div>
-    <div className="seg" role="group" aria-label="Questions">{[['mine', `In this assessment (${picked.size})`], ['bank', `Question bank (${bank.length})`]].map(([k, l]) => <button type="button" key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>
-    {view === 'mine' ? picked.size ? <ol className="q-list">{[...picked.keys()].map((id, i) => { const q = known.get(id); return <li key={id}>{q ? <><p>{q.text}</p><Options q={q} /><div className="task-row">{Marks({ id })}<small className="muted">{q.topic}, {q.difficulty}</small><span className="grow" /><button type="button" className="link-btn" disabled={!i} onClick={() => up(id)}>Move up</button>{bank.some((x) => x.id === id && !x.frozen) && <button type="button" className="link-btn" onClick={() => setOpen(q)}>Edit</button>}<button type="button" className="link-btn" onClick={() => change((m) => { m.delete(id); })}>Remove</button></div></> : 'Loading…'}</li>; })}</ol>
-      : <Empty action={bank.length > 0 && <button type="button" className="btn" onClick={() => setView('bank')}>Look in the question bank</button>}>{loading ? 'Loading the question bank…' : bank.length ? 'No question yet. Write one, paste a paper you already have, let AI draft some, or take them from the question bank.' : 'No question yet. Write the first one, paste a paper you already have, or let AI draft some from your manual. Each one also stays in the question bank for later.'}</Empty>
-      : <>{bank.length > 0 && <><div className="auto-pick"><label className="filter"><span>Pick for me</span><input type="number" min={1} max={Math.min(100, bank.length)} value={Math.min(many, bank.length) || ''} onChange={(e) => setMany(Number(e.target.value))} aria-label="How many questions" /></label><button type="button" className="btn" disabled={!(many > 0)} onClick={() => { change(() => new Map(pickBalanced(f.topic ? bank.filter((q) => q.topic === f.topic) : bank, Math.min(100, many)).map((q) => [q.id, marksFor(q)]))); setView('mine'); }}>Choose questions</button><small className="muted">{f.topic ? `From ${f.topic}.` : 'Spread over all topics.'} Questions you have not used come first. This replaces the current choice.</small></div>
-        <div className="filters"><input type="search" placeholder="Search questions" aria-label="Search questions" value={f.search} onChange={(e) => setF({ ...f, search: e.target.value })} /><select aria-label="Topic" value={f.topic} onChange={(e) => setF({ ...f, topic: e.target.value })}><option value="">All topics</option>{names.map((t) => <option key={t}>{t}</option>)}</select><select aria-label="Difficulty" value={f.difficulty} onChange={(e) => setF({ ...f, difficulty: e.target.value })}><option value="">Any difficulty</option><option>easy</option><option>medium</option><option>hard</option></select></div></>}
-        {shown.length ? <ul className="picker">{shown.map((q) => <li key={q.id} className={picked.has(q.id) ? 'on' : ''}><label><input type="checkbox" checked={picked.has(q.id)} onChange={(e) => change((m) => { if (e.target.checked) m.set(q.id, marksFor(q)); else m.delete(q.id); })} /><span>{q.text}<small>{q.topic} · {q.difficulty}{q.used_in > 0 && ` · used in ${plural(q.used_in, 'assessment')}`}</small></span></label>{picked.has(q.id) && Marks({ id: q.id })}<Options q={q} /></li>)}</ul>
-          : <Empty>{bank.length ? 'No question matches.' : 'This course has no approved questions yet.'}</Empty>}</>}</>;
-}
-
-/** Picks n questions: topics take turns, least used first, and difficulties are mixed. */
-export function pickBalanced(bank, n) {
-  const want = ['medium', 'easy', 'hard'];
-  const piles = Object.values(Object.groupBy(bank, (q) => q.topic)).map((list) => list.map((q) => ({ q, r: Math.random() })).sort((a, b) => a.q.used_in - b.q.used_in || a.r - b.r).map((x) => x.q));
-  const out = [];
-  for (let round = 0; out.length < n && piles.some((p) => p.length); round++) for (const pile of piles) {
-    if (out.length === n || !pile.length) continue;
-    const least = pile[0].used_in;
-    const i = Math.max(0, pile.findIndex((q) => q.used_in === least && q.difficulty === want[round % 3]));
-    out.push(...pile.splice(i, 1));
-  }
-  return out;
 }

@@ -547,4 +547,96 @@ do $f$ begin
     update batches set told_to=instructor_id; update courses set told_to=instructor_id;
   end if;
 end $f$;
+
+-- Kinds of questions. single: one right option (correct). multi: several right options (key is [0,2]). number: key is { value, within }.
+alter table questions add column if not exists kind text not null default 'single';
+alter table questions add column if not exists key jsonb;
+alter table questions alter column correct drop not null;
+alter table questions drop constraint if exists questions_options_check;
+alter table questions drop constraint if exists questions_correct_check;
+alter table questions drop constraint if exists questions_answer_fits;
+alter table questions add constraint questions_answer_fits check (coalesce(case kind
+  when 'single' then jsonb_array_length(options) between 2 and 6 and correct between 0 and jsonb_array_length(options) - 1
+  when 'multi' then jsonb_array_length(options) between 3 and 6 and jsonb_typeof(key) = 'array'
+  when 'number' then jsonb_array_length(options) = 0 and jsonb_typeof(key->'value') = 'number' end, false));
+alter table answers drop constraint if exists answers_chosen_check;
+alter table answers add column if not exists reply jsonb;                     -- the answer to a multi ([0,2]) or number (3.5) question
+alter table answers add column if not exists seconds int not null default 0;  -- how long this question was on the screen
+alter table practice_answers alter column chosen drop not null;
+alter table practice_answers add column if not exists reply jsonb;
+-- One place decides what is right. Tests, practice and the sample data all ask it.
+create or replace function is_right(kind text, correct int, key jsonb, chosen int, reply jsonb) returns boolean language sql immutable as $f$
+  select coalesce(case kind when 'single' then chosen = correct when 'multi' then reply @> key and reply <@ key
+    when 'number' then abs((reply #>> '{}')::float8 - (key->>'value')::float8) <= coalesce((key->>'within')::float8, 0) + 1e-9 end, false) $f$;
+-- The share of a question with several right options that was found, as long as nothing wrong was ticked.
+create or replace function share_right(kind text, key jsonb, reply jsonb) returns float8 language sql immutable as $f$
+  select coalesce(case when kind = 'multi' then case when reply <@ key then jsonb_array_length(reply)::float8 / jsonb_array_length(key) end end, 0) $f$;
+
+alter table assessments add column if not exists partial boolean not null default false;    -- marks for a part of the right options
+alter table assessments add column if not exists draw int check (draw between 1 and 100);   -- each student gets this many of the questions
+alter table assessments add column if not exists entry_code text;                           -- said aloud in the room; needed to start
+alter table assessments add column if not exists one_way boolean not null default false;    -- one question at a time, no way back
+alter table assessments add column if not exists calculator boolean not null default false;
+alter table attempts add column if not exists place int not null default 0;                 -- one_way: which question is open now
+
+drop view if exists topic_scores; drop view if exists assessment_state;
+-- Where each assessment is in its life, and whether students may see answers. question_count is what one student gets.
+create view assessment_state as
+select a.*,
+  case when a.status = 'draft' then 'draft'
+       when now() < a.opens_at then 'scheduled'
+       when now() < a.closes_at then 'open'
+       else 'closed' end as phase,
+  (a.status = 'published' and now() >= a.closes_at and
+    (a.released_at is not null or a.release_mode = 'on_close')) as released,
+  (select least(a.draw, count(*))::int from assessment_questions x where x.assessment_id = a.id) as question_count,
+  (select count(*)::int from assessment_questions x where x.assessment_id = a.id) as pool_count,
+  (select coalesce(case when a.draw < count(*) then a.draw * max(marks) else sum(marks) end, 0)::int from assessment_questions x where x.assessment_id = a.id) as total_marks
+from assessments a;
+
+-- Every topic percentage in the product comes from this one view. It counts the questions this student got.
+-- Unanswered questions count as wrong. Negative marks do not lower topic mastery.
+create view topic_scores as
+select t.student_id, s.course_id, s.id as assessment_id, s.released, t.submitted_at,
+  q.topic_id,
+  sum(aq.marks)::int as marks,
+  sum(case when an.is_correct then aq.marks else 0 end)::int as earned,
+  count(*)::int as asked,
+  count(*) filter (where an.is_correct)::int as correct
+from attempts t
+join assessment_state s on s.id = t.assessment_id
+join answers an on an.attempt_id = t.id
+join assessment_questions aq on aq.assessment_id = s.id and aq.question_id = an.question_id
+join questions q on q.id = an.question_id
+where t.submitted_at is not null and t.counts
+group by t.student_id, s.course_id, s.id, s.released, t.submitted_at, q.topic_id;
+
+-- Written work that looks the same. The app only finds it; a person decides.
+alter table submissions add column if not exists file_text text not null default ''; -- what could be read in the file
+create table if not exists work_matches (
+  id serial primary key,
+  a int not null references submissions(id) on delete cascade,
+  b int not null references submissions(id) on delete cascade,
+  pct int not null check (pct between 0 and 100),
+  why text not null default 'text' check (why in ('text','file','link')),
+  found_at timestamptz not null default now(),
+  decision text check (decision in ('fine','copied')),
+  note text,
+  decided_by int references users(id) on delete set null,
+  decided_at timestamptz,
+  unique (a, b),
+  check (a < b)
+);
+create index if not exists work_matches_b on work_matches (b);
+create table if not exists settings ( -- what the main admin sets on the System page. Secrets are encrypted, see twostep.js
+  id text primary key,
+  value text not null,
+  hint text not null default '',
+  changed_by int references users(id) on delete set null,
+  changed_at timestamptz not null default now()
+);
+create table if not exists ended_sessions ( -- signed out before their time was over, so a copy of one is worth nothing
+  id text primary key,
+  until timestamptz not null
+);
 `;

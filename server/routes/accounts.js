@@ -14,6 +14,7 @@ import { parseTable, toCsv } from '../csv.js';
 import { PROGRESS, SITTERS } from '../analytics.js';
 import { departmentOf } from '../scope.js';
 import { syncStudents } from './college.js';
+import { matchesFor } from '../alike.js';
 import { flagged } from '../integrity.js';
 import { hashCode, matchCode, newSecret, recoveryCodes, seal, unseal } from '../twostep.js';
 import { device, note, notGuessing } from '../signins.js';
@@ -144,7 +145,7 @@ open.post('/auth/forgot', forgotLimit, async (req, res) => {
   else if (u && !u.password_hash && !u.linked_uid && firebaseReady()) await sendPasswordEmail(email, home(req)).catch((e) => console.error('reset email:', e.code ?? e.message));
   res.json({ ok: true });
 });
-open.post('/auth/logout', (_req, res) => { endSession(res); res.json({ ok: true }); });
+open.post('/auth/logout', async (req, res) => { await endSession(req, res); res.json({ ok: true }); });
 closed.get('/auth/me', (req, res) => res.json(pub(req.user)));
 
 const notShared = (u) => { if (u.shared) fail(409, 'This is a shared demo account, so its sign-in cannot be changed.'); };
@@ -299,10 +300,10 @@ closed.get('/admin/overview', admin, async (req, res) => {
   const health = await many(`select c.id, c.code, c.title, d.code as department, teachers_of($1, c.id) as instructor, (select count(*)::int from enrollments e where e.course_id=c.id) as students, ${PROGRESS(1)} as progress,
       (select round(avg(t.pct)::numeric,1)::float8 from attempts t join assessments a on a.id=t.assessment_id where a.course_id=c.id and t.counts and t.submitted_at is not null) as average
     from courses c left join departments d on d.id=c.department_id where ${ours} order by c.code`, p);
-  res.json({ counts, teaching, attention, activity, today: { ...today, papers }, days, live, release, health });
+  res.json({ counts, teaching, attention, activity, today: { ...today, papers, copies: (await matchesFor(req.user.id, { open: true })).length }, days, live, release, health });
 });
 /** The whole log, for finding out who did what. `before` is the last id already shown. */
-const AREAS = { tests: ['assessment.', 'attempt.', 'paper.'], people: ['user.', 'password.', 'twostep.', 'privacy.'], college: ['department.', 'section.'], content: ['course.', 'material.', 'question.', 'announcement', 'poll.', 'bin.'], class: ['class.', 'work.'], ai: ['ai.'] };
+const AREAS = { tests: ['assessment.', 'attempt.', 'paper.'], people: ['user.', 'password.', 'twostep.', 'privacy.'], college: ['department.', 'section.'], content: ['course.', 'material.', 'question.', 'announcement', 'poll.', 'bin.'], class: ['class.', 'work.'], ai: ['ai.', 'settings.'] };
 closed.get('/admin/activity', admin, async (req, res) => {
   const q = check(z.object({ role: z.enum(['', 'admin', 'instructor', 'student']).default(''), area: z.enum(['', ...Object.keys(AREAS)]).default(''), search: z.string().trim().max(100).default(''), day: z.union([z.literal(''), z.iso.date()]).default(''), before: z.coerce.number().int().min(0).max(2 ** 31 - 1).default(0), department: z.string().max(12).default(''), format: z.enum(['json', 'csv']).default('json') }), req.query);
   const rows = await many(`select a.id, a.action, a.detail, a.created_at, u.name, u.role, u.roll_no from activity a join users u on u.id=a.user_id

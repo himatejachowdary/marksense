@@ -16,24 +16,25 @@ export async function recount(c, assessmentId, studentId) {
 export async function finalize(attemptId, { auto }) {
   return tx(async (c) => {
     const a = await one(
-      `select t.id, t.student_id, t.submitted_at, t.deadline_at, s.pass_pct, s.negative_pct, s.id as assessment_id
+      `select t.id, t.student_id, t.submitted_at, t.deadline_at, s.pass_pct, s.negative_pct, s.partial, s.id as assessment_id
        from attempts t join assessments s on s.id = t.assessment_id where t.id = $1 for update of t`, [attemptId], c);
     if (!a || a.submitted_at) return false;
 
     await c.query(
       `update answers an set
-         is_correct = (an.chosen is not distinct from q.correct),
-         marks_awarded = case when an.chosen is null then 0
-                              when an.chosen = q.correct then aq.marks
+         is_correct = is_right(q.kind, q.correct, q.key, an.chosen, an.reply),
+         marks_awarded = case when an.chosen is null and an.reply is null then 0
+                              when is_right(q.kind, q.correct, q.key, an.chosen, an.reply) then aq.marks
+                              when $4 and share_right(q.kind, q.key, an.reply) > 0 then aq.marks * share_right(q.kind, q.key, an.reply)
                               else -aq.marks * $2::float8 / 100 end
        from questions q, assessment_questions aq
        where an.attempt_id = $1 and q.id = an.question_id
-         and aq.question_id = q.id and aq.assessment_id = $3`, [a.id, a.negative_pct, a.assessment_id]);
+         and aq.question_id = q.id and aq.assessment_id = $3`, [a.id, a.negative_pct, a.assessment_id, a.partial]);
 
     await c.query(
       `with sums as (
          select greatest(0, coalesce((select sum(marks_awarded) from answers where attempt_id = $1), 0)) as score,
-                (select sum(marks) from assessment_questions where assessment_id = $2)::float8 as total)
+                (select sum(aq.marks) from answers an join assessment_questions aq on aq.question_id = an.question_id and aq.assessment_id = $2 where an.attempt_id = $1)::float8 as total)
        update attempts set score = sums.score, max_score = sums.total,
          pct = round((100 * sums.score / sums.total)::numeric, 1)::float8,
          passed = 100 * sums.score / sums.total >= $3::int,

@@ -3,20 +3,24 @@ import { StreakRules, StreakWeek } from '../topbar.jsx';
 import { Link, useNavigate } from 'react-router-dom';
 import { date, dateTime, num, plural, post, useLoad } from '../api.js';
 import { RotateCcw } from 'lucide-react';
-import { ConfirmButton, Empty, Home, Load, Mark, Outcome, Stats, StudyDays, Title, TopicBars, Trend, useAction } from '../ui.jsx';
+import { ConfirmButton, Empty, Field, Home, Load, Mark, Modal, Outcome, Stats, StudyDays, Title, TopicBars, Trend, useAction } from '../ui.jsx';
 import { useUser } from '../session.jsx';
 import { Goal, Growth } from './Growth.jsx';
 import { Agenda } from './Classes.jsx';
 import { PollCard } from './Polls.jsx';
 
 export function StartButton({ a, label, className = 'btn primary' }) {
-  const go = useNavigate();
-  const start = async () => { const r = await post(`/assessments/${a.id}/start`); go(`/exam/${r.attempt_id}`); };
+  const go = useNavigate(), [open, setOpen] = useState(false), [run, busy] = useAction();
   if (a.open_attempt) return <Link className={className} to={`/exam/${a.open_attempt}`}>{label ?? 'Continue'}</Link>;
-  return <ConfirmButton className={className} title={`Start ${a.title}?`} yes="Start now" onYes={start}
-    text={<><span className="rule">You get <b>{a.duration_min} minutes</b> for {plural(a.question_count, 'question')}. The clock keeps running if you close or refresh the page.</span>
-      <span className="rule">{a.allowed > 1 ? <>This is <b>attempt {a.used + 1} of {a.allowed}</b>. Your best attempt counts.</> : <>You can sit this assessment <b>once</b>.</>}{a.negative_pct > 0 && ` A wrong answer costs ${a.negative_pct}% of its marks.`}</span>
-      <span className="rule">{a.guard && 'It opens in full screen. '}Your instructor can see if you leave the page{a.guard && ' or full screen'}, copy, paste or print, or open the paper on a second device.</span></>}>{label ?? 'Start'}</ConfirmButton>;
+  const start = async (e) => { e.preventDefault(); const code = e.target.code?.value, r = await run(() => post(`/assessments/${a.id}/start`, { code })); if (r) go(`/exam/${r.attempt_id}`); };
+  return <><button type="button" className={className} onClick={() => setOpen(true)}>{label ?? 'Start'}</button>
+    {open && <Modal title={`Start ${a.title}?`} onClose={() => setOpen(false)}><form onSubmit={start}>
+      {a.needs_code && <Field label="Entry code" hint="Your instructor says it in the room."><input name="code" required maxLength={20} autoComplete="off" autoCapitalize="characters" spellCheck={false} className="code-in" /></Field>}
+      <ul className="start-rules"><li>You get <b>{a.duration_min} minutes</b> for {plural(a.question_count, 'question')}. The clock keeps running if you close or refresh the page.</li>
+        <li>{a.allowed > 1 ? <>This is <b>attempt {a.used + 1} of {a.allowed}</b>. Your best attempt counts.</> : <>You can sit this assessment <b>once</b>.</>}{a.negative_pct > 0 && ` A wrong answer costs ${a.negative_pct}% of its marks.`}</li>
+        {a.one_way && <li>You see <b>one question at a time</b> and cannot go back to it later.</li>}{a.calculator && <li>There is a calculator on the page.</li>}
+        <li>{a.guard && 'It opens in full screen. '}Your instructor can see if you leave the page{a.guard && ' or full screen'}, copy, paste or print, or open the paper on a second device.</li></ul>
+      <div className="form-foot"><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn primary" disabled={busy}>{busy ? 'Opening…' : 'Start now'}</button></div></form></Modal>}</>;
 }
 
 export function StudentHome() {
@@ -88,7 +92,7 @@ export function Progress() {
         <div className="filters no-print"><Fieldless label="Course"><select value={course} onChange={(e) => setCourse(e.target.value)}><option value="">All courses</option>{codes.map((c) => <option key={c}>{c}</option>)}</select></Fieldless></div>
         <div className="split even"><section><h2>Topic by topic</h2><TopicBars rows={topics} /></section>
           <section><h2>Over time</h2><Trend results={results} />
-            <table><thead><tr><th>Assessment</th><th>Date</th><th className="n">Score</th><th className="n">%</th><th>Outcome</th></tr></thead><tbody>{[...results].reverse().map((r) => <tr key={r.attempt_id}><td><Link to={`/results/${r.attempt_id}`}>{r.title}</Link></td><td>{date(r.submitted_at)}</td><td className="n">{num(r.score)}/{r.max_score}</td><td className="n">{r.pct}</td><td><Outcome passed={r.passed} /></td></tr>)}</tbody></table></section></div>
+            <div className="scroll"><table><thead><tr><th>Assessment</th><th>Date</th><th className="n">Score</th><th className="n">%</th><th>Outcome</th></tr></thead><tbody>{[...results].reverse().map((r) => <tr key={r.attempt_id}><td><Link to={`/results/${r.attempt_id}`}>{r.title}</Link></td><td>{date(r.submitted_at)}</td><td className="n">{num(r.score)}/{r.max_score}</td><td className="n">{r.pct}</td><td><Outcome passed={r.passed} /></td></tr>)}</tbody></table></div></section></div>
         <Growth course={course} />
         <Recommendations list={d.recommendations.filter((r) => !course || r.code === course)} hasResults onChange={s.reload} />
       </>;

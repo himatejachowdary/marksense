@@ -5,9 +5,10 @@ import { allow, mainAdmin } from '../auth.js';
 import { departmentOf, picked } from '../scope.js';
 import { check, fail, id } from '../http.js';
 import { studyOf } from '../analytics.js';
-import { aiLabel, aiReady } from '../ai.js';
+import { aiLabel, aiReady, tryKey } from '../ai.js';
+import { dropKey, keepKey, keyInfo } from '../settings.js';
 import { fromBin, listBin } from '../bin.js';
-import { openPages } from '../live.js';
+import { openPages, sendAway } from '../live.js';
 import { toCsv } from '../csv.js';
 import { placeStudents, sectionFor } from './college.js';
 
@@ -138,12 +139,14 @@ r.post('/admin/users/bulk', admin, async (req, res) => {
     return res.json({ changed: moved, skipped: b.ids.length - moved });
   }
   const ids = people.filter((u) => b.action !== 'enrol' || u.role === 'student').map((u) => u.id);
+  const leaving = b.action === 'deactivate' ? await many('select id, token_version from users where active and id = any($1::int[])', [ids]) : [];
   const n = await tx(async (t) => {
     const done = b.action === 'enrol' ? await many('insert into enrollments (course_id, student_id) select $1::int, unnest($2::int[]) on conflict do nothing returning student_id', [c.id, ids], t)
       : await many('update users set active=$2::boolean, token_version = token_version + case when $2::boolean then 0 else 1 end where id = any($1::int[]) and active <> $2::boolean returning id', [ids, b.action === 'activate'], t);
     if (done.length) await log(req.user.id, b.action === 'enrol' ? 'course.enroll' : 'user.update', b.action === 'enrol' ? `Added ${done.length} students to ${c.code}` : `${b.action === 'activate' ? 'Reactivated' : 'Deactivated'} ${done.length} people`, t);
     return done.length;
   });
+  leaving.forEach(sendAway);
   res.json({ changed: n, skipped: b.ids.length - ids.length });
 });
 
@@ -168,6 +171,18 @@ r.get('/admin/system', admin, mainAdmin, async (req, res) => {
   const days = await many(`select to_char(d, 'YYYY-MM-DD') as day, (select count(*)::int from sign_ins s where s.ok and (s.at at time zone 'Asia/Kolkata')::date=d::date) as signed_in, (select count(*)::int from sign_ins s where not s.ok and (s.at at time zone 'Asia/Kolkata')::date=d::date) as refused
     from generate_series((now() at time zone 'Asia/Kolkata')::date - 13, (now() at time zone 'Asia/Kolkata')::date, interval '1 day') d order by d`);
   const records = await one(`select (select count(*)::int from questions) as questions, (select count(*)::int from answers) as answers, (select count(*)::int from materials) as materials, (select count(*)::int from attendance) as attendance, (select count(*)::int from submissions) as submissions, (select count(*)::int from activity) as activity`);
-  res.json({ ...n, days, records, ai: aiReady() ? aiLabel() : null, email: Boolean(process.env.FIREBASE_API_KEY), live: process.env.VERCEL ? null : Math.max(1, openPages()), up_minutes: Math.round(process.uptime() / 60) });
+  res.json({ ...n, days, records, ai: aiReady() ? aiLabel() : null, ai_key: await keyInfo() ?? null, can_set_key: !req.user.shared && !req.user.demo, email: Boolean(process.env.FIREBASE_API_KEY), live: process.env.VERCEL ? null : Math.max(1, openPages()), up_minutes: Math.round(process.uptime() / 60) });
+});
+/** The key of the AI service. It is tried out first, stored encrypted, and never sent back. Not in the public demo. */
+const ownCollege = (req, _res, next) => { if (req.user.shared || req.user.demo) fail(403, 'This cannot be changed in the demo.'); next(); };
+r.put('/admin/ai-key', admin, mainAdmin, ownCollege, async (req, res) => {
+  const { key } = check(z.object({ key: z.string().trim().min(20, 'is too short to be a key').max(300).regex(/^[\w.:-]+$/, 'has characters that a key never has') }), req.body);
+  const wrong = await tryKey(key); if (wrong) fail(400, wrong);
+  await keepKey(key, req.user.id); await log(req.user.id, 'settings.ai', 'AI key set');
+  res.json({ ai: aiLabel() });
+});
+r.delete('/admin/ai-key', admin, mainAdmin, ownCollege, async (req, res) => {
+  await dropKey(); await log(req.user.id, 'settings.ai', 'AI key removed');
+  res.json({ ok: true });
 });
 export default r;

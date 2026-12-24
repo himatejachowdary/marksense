@@ -39,6 +39,9 @@ export async function courseFor(user, courseId, { write = false } = {}) {
   return c;
 }
 
+/** Is this student sitting a test of this course right now? Then nobody and nothing in the app answers questions. */
+export const sitting = async (user, courseId) => user.role === 'student' && Boolean(await one('select 1 from attempts t join assessments a on a.id=t.assessment_id where t.student_id=$1 and a.course_id=$2 and t.submitted_at is null and t.deadline_at > now()', [user.id, courseId]));
+
 export const BatchIds = z.array(z.number().int()).max(50).default([]);
 /**
  * The sections something new is for. Teachers can choose only sections they teach, and must choose one.

@@ -22,6 +22,7 @@ export default function Live() {
   return <Load state={s} what="the live view">{({ assessment: a, people }) => {
     const writing = people.filter((p) => p.attempt_id && !p.submitted_at), done = people.filter((p) => p.submitted_at);
     return <><Title back={[`/assessments/${id}`, a.title]} sub={<><Phase a={a} /> {a.phase === 'closed' ? 'Closed' : a.phase === 'open' ? 'Closes' : 'Opens'} {dateTime(a.phase === 'scheduled' ? a.opens_at : a.closes_at)}. This page updates by itself.</>} actions={a.can_edit && ['open', 'scheduled'].includes(a.phase) && <button className="btn" onClick={() => setLater(true)}>Move closing time</button>}>Live view</Title>
+      {a.entry_code && a.phase !== 'closed' && <div className="notice entry"><p>Students need this code to begin. Say it, or write it on the board.</p><b className="code">{a.entry_code}</b></div>}
       <Stats items={[[writing.length, 'writing now'], [done.length, 'handed in'], [people.length - writing.length - done.length, 'not started'], [writing.length ? clock(Math.min(...writing.map((p) => new Date(p.deadline_at))) - now - offset) : '–', 'until the next paper ends']]} />
       <section><h2>Students</h2>{people.length ? <div className="scroll"><table className="live"><thead><tr><th>Roll no.</th><th>Name</th><th>Answered</th><th className="n">Time left</th><th>Noticed</th><th /></tr></thead><tbody>{people.map((p) => {
         const on = p.attempt_id && !p.submitted_at, left = new Date(p.deadline_at) - now - offset;

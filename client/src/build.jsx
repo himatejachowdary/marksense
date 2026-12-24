@@ -6,21 +6,26 @@ import { useUser } from './session.jsx';
 import { Field, Modal } from './ui.jsx';
 
 /**
- * A window in the middle of the page that is filled in step by step. Used for assessment tests and for written work.
- * steps: [name, done?, note?]. `foot` holds the buttons of the last step; `keep` offers to save before leaving.
+ * A page of its own for something new, filled in step by step. Used for assessment tests and for written work.
+ * steps: [name, done?, note?]. `foot` holds the buttons of the last step; `keep` saves what is there so far as a draft.
+ * `wide` gives the whole width to the step instead of one column in the middle.
  */
-export function Builder({ title, steps, at, go, ready, why, dirty, onClose, keep, side, foot, children }) {
+export function Builder({ title, steps, at, go, ready, why, dirty, onClose, keep, side, foot, wide, children }) {
   const ref = useRef(), body = useRef(), titleId = useId();
   const [leaving, setLeaving] = useState(false);
   useEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);
   useEffect(() => { body.current.scrollTo(0, 0); }, [at]);
-  const leave = () => (dirty ? setLeaving(true) : onClose());
-  const last = at === steps.length - 1;
+  useEffect(() => { // closing the tab by mistake asks first
+    if (!dirty) return;
+    const stay = (e) => e.preventDefault(); window.addEventListener('beforeunload', stay); return () => window.removeEventListener('beforeunload', stay);
+  }, [dirty]);
+  const leave = () => (dirty ? setLeaving(true) : onClose()), last = at === steps.length - 1;
   return <dialog ref={ref} className="builder" aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); if (e.target === ref.current) leave(); }}>
-    <div className="dialog-head"><h2 id={titleId}>{title}</h2><button className="icon-btn" onClick={leave} aria-label="Close">×</button></div>
-    <ol className="steps">{steps.map(([name, done, note], i) => <li key={name} className={i === at ? 'on' : done ? 'done' : ''}><button type="button" aria-current={i === at ? 'step' : undefined} disabled={i > at && steps.slice(0, i).some((s) => !s[1])} onClick={() => go(i)}><b>{name}</b><small>{note || ' '}</small></button></li>)}</ol>
-    <div className="builder-body" ref={body}>{children}</div>
-    <div className="builder-foot">{at > 0 && <button type="button" className="btn" onClick={() => go(at - 1)}>Back</button>}<span className="grow">{!ready && why ? <small>{why}</small> : side}</span>{last ? foot : <button type="button" className="btn primary" disabled={!ready} onClick={() => go(at + 1)}>Next: {steps[at + 1][0].toLowerCase()}</button>}</div>
+    <header className="builder-head"><h2 id={titleId}>{title}</h2>
+      <ol className="steps">{steps.map(([name, done, note], i) => <li key={name} className={i === at ? 'on' : done ? 'done' : ''}><button type="button" aria-current={i === at ? 'step' : undefined} disabled={i > at && steps.slice(0, i).some((s) => !s[1])} onClick={() => go(i)}><i aria-hidden="true">{done && i !== at ? '✓' : i + 1}</i><span><b>{name}</b>{note && <small>{note}</small>}</span></button></li>)}</ol>
+      <button className="icon-btn" onClick={leave} aria-label="Close">×</button></header>
+    <div className={`builder-body ${wide ? 'wide' : ''}`} ref={body}>{wide ? children : <div className="builder-col">{children}</div>}</div>
+    <div className="builder-foot">{at > 0 && <button type="button" className="btn" onClick={() => go(at - 1)}>Back</button>}<span className="grow">{!ready && why ? <small>{why}</small> : side}</span>{keep && !last && <button type="button" className="btn" onClick={keep}>Save draft</button>}{last ? foot : <button type="button" className="btn primary" disabled={!ready} onClick={() => go(at + 1)}>Next: {steps[at + 1][0].toLowerCase()}</button>}</div>
     {leaving && <Modal title="Leave this unfinished?" onClose={() => setLeaving(false)}><p>{keep ? 'You can keep it as a draft and go on later. Students do not see drafts.' : 'What you filled in here is not saved yet.'}</p><div className="form-foot"><button className="btn" onClick={() => setLeaving(false)}>Go on writing</button><button className="btn danger-text" onClick={onClose}>Leave without saving</button>{keep && <button className="btn primary" onClick={() => { setLeaving(false); keep(); }}>Keep as draft</button>}</div></Modal>}
   </dialog>;
 }

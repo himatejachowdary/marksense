@@ -10,12 +10,25 @@ const r = Router();
 const staff = allow('admin', 'instructor');
 const DAILY_AI_LIMIT = Number(process.env.AI_DAILY_LIMIT || 40); // protects the free AI quota
 
+/** kind single: `correct` is the right option. multi: `key` lists the right options. number: `key` is { value, within }. */
 export const QuestionIn = z.object({
-  topic_id: z.number().int().optional(), topic: z.string().trim().max(100).optional(), text: text(1000),
-  options: z.array(text(400)).length(4).refine((o) => new Set(o.map((x) => x.toLowerCase())).size === 4, 'must all be different'),
-  correct: z.number().int().min(0).max(3), explanation: z.string().trim().max(1500).default(''),
+  topic_id: z.number().int().optional(), topic: z.string().trim().max(100).optional(), text: text(2000), kind: z.enum(['single', 'multi', 'number']).default('single'),
+  options: z.array(text(400)).max(6).default([]).refine((o) => new Set(o.map((x) => x.toLowerCase())).size === o.length, 'must all be different'),
+  correct: z.number().int().nullable().default(null), explanation: z.string().trim().max(1500).default(''),
+  key: z.union([z.array(z.number().int().min(0).max(5)).max(6), z.object({ value: z.number(), within: z.number().min(0).default(0) })]).nullable().default(null),
   difficulty: z.enum(['easy', 'medium', 'hard']), pool: z.enum(['exam', 'practice']).default('exam'),
-});
+}).superRefine((q, ctx) => {
+  const n = q.options.length, no = (path, message) => ctx.addIssue({ code: 'custom', path: [path], message });
+  if (q.kind === 'number') { if (!q.key || Array.isArray(q.key)) no('key', 'Write the right number.'); return; }
+  if (n < (q.kind === 'multi' ? 3 : 2)) return no('options', `needs at least ${q.kind === 'multi' ? 'three' : 'two'} options`);
+  if (q.kind === 'single' && !(Number.isInteger(q.correct) && q.correct >= 0 && q.correct < n)) no('correct', 'Mark the right answer.');
+  if (q.kind === 'multi' && !(Array.isArray(q.key) && new Set(q.key).size >= 1 && q.key.every((i) => i < n))) no('key', 'Mark the right answers.');
+}).transform((q) => (q.kind === 'single' ? { ...q, key: null } : q.kind === 'multi' ? { ...q, correct: null, key: [...new Set(q.key)].sort((a, b) => a - b) } : { ...q, correct: null, options: [] }));
+export const addQuestion = (courseId, topicId, b, userId, c) => one(
+  `insert into questions (course_id,topic_id,text,kind,options,correct,key,explanation,difficulty,pool,created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+  [courseId, topicId, b.text, b.kind, JSON.stringify(b.options), b.correct, b.key && JSON.stringify(b.key), b.explanation, b.difficulty, b.pool, userId], c);
+export const changeQuestion = (qid, topicId, b, c) => one('update questions set topic_id=$2,text=$3,kind=$4,options=$5,correct=$6,key=$7,explanation=$8,difficulty=$9,pool=$10 where id=$1 returning id',
+  [qid, topicId, b.text, b.kind, JSON.stringify(b.options), b.correct, b.key && JSON.stringify(b.key), b.explanation, b.difficulty, b.pool], c);
 /** The topic of a question: one of the course, or a new name, which becomes a topic of the course. */
 export async function topicIn(courseId, { topic_id, topic }, c) {
   if (topic_id) return (await one('select id, name from topics where id=$1 and course_id=$2', [topic_id, courseId], c)) ?? fail(400, 'Choose a topic from this course.');
@@ -48,8 +61,8 @@ async function questionFor(user, qid) {
   return q;
 }
 /** Marks already given must stay explainable, so questions freeze once an assessment is published. */
-async function assertNotFrozen(q) {
-  if (await one(`select 1 from assessment_questions aq join assessments a on a.id=aq.assessment_id where aq.question_id=$1 and a.status='published'`, [q.id]))
+export async function assertNotFrozen(q, c) {
+  if (await one(`select 1 from assessment_questions aq join assessments a on a.id=aq.assessment_id where aq.question_id=$1 and a.status='published'`, [q.id], c))
     fail(409, 'This question is in a published assessment, so it can no longer be changed.');
 }
 
@@ -71,9 +84,7 @@ r.post('/courses/:id/questions', staff, async (req, res) => {
   const c = await courseFor(req.user, req.params.id, { write: true });
   const b = check(QuestionIn, req.body);
   const t = await topicIn(c.id, b);
-  const q = await one(
-    `insert into questions (course_id,topic_id,text,options,correct,explanation,difficulty,pool,created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-    [c.id, t.id, b.text, JSON.stringify(b.options), b.correct, b.explanation, b.difficulty, b.pool, req.user.id]);
+  const q = await addQuestion(c.id, t.id, b, req.user.id);
   res.status(201).json({ ...q, topic_id: t.id, topic: t.name });
 });
 
@@ -100,8 +111,7 @@ r.patch('/questions/:id', staff, async (req, res) => {
   await assertNotFrozen(q);
   const b = check(QuestionIn, req.body), t = await topicIn(q.course_id, b);
   if (b.pool === 'practice' && await one('select 1 from assessment_questions where question_id=$1', [q.id])) fail(409, 'Remove this question from its draft assessment before moving it to practice.');
-  await one(`update questions set topic_id=$2,text=$3,options=$4,correct=$5,explanation=$6,difficulty=$7,pool=$8 where id=$1 returning id`,
-    [q.id, t.id, b.text, JSON.stringify(b.options), b.correct, b.explanation, b.difficulty, b.pool]);
+  await changeQuestion(q.id, t.id, b);
   res.json({ ok: true });
 });
 

@@ -34,7 +34,7 @@
 | 0:45 | Student: start a test, **refresh**, submit | The clock continues, answers are kept, results stay hidden |
 | 3:00 | Student: recommendations, daily review, ask about a note | Every topic below 50% gets a next step, and answers show their source |
 | 4:30 | Instructor: generate from notes, fix the flagged question, approve | How the source check works, and why a person decides |
-| 6:30 | Build a test for section Alpha and publish it, results, release, then Reports: Watch list | Only Alpha gets the test, the question analysis, and why the list gives reasons |
+| 6:30 | Build a test for section Alpha in the question panel and publish it, **To check** with two equal hand-ins, results, release, then Reports: Watch list | Only Alpha gets the test, the question analysis, and why the list gives reasons |
 | 7:30 | Two windows: live view, **+5 min** while a student writes | The deadline is on the server, so the student's page only follows it |
 | 8:00 | Head of department: choose who teaches a subject in section Alpha, then sign in as that person | One teacher, one subject, one section: nobody sees more than they need |
 | 8:45 | Architecture drawing in the README | What Firestore keeps, why the queries run in PostgreSQL in memory, and what happens when the server stops |
@@ -55,4 +55,6 @@
 8. Why does the class comparison need five classmates? *(`/me/growth` in `community.js`)*
 9. The demo admin's password is public. What stops a visitor from taking over the real admin? *(`reachable` and `demoLimits` in `accounts.js`)*
 10. Why does a two-step code not work twice? *(`totp_step` in `secondStep`; the update itself checks it, so two requests at once cannot both win)*
-11. How would you add true/false questions? *(the check on `options`, zod's `QuestionIn`, the editor)*
+11. How would you add another kind of question? *(`server/answers.js` says what is right, zod's `QuestionIn` what is allowed, `client/src/answer.jsx` how it looks)*
+12. Two students hand in the same text. How is it found, and why does nothing happen by itself? *(`server/likeness.js`: runs of three words, without those from the task. It can have an innocent reason)*
+13. How do you know that no address of the API was forgotten? *(`tests/reach.test.js` reads them from the app itself)*

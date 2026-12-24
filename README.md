@@ -20,24 +20,25 @@ The password for all of them is `Marksense#2026`.
 |---|---|
 | Main admin, whole college | `admin@marksense.test` |
 | Department admins (heads of department) | `hod.ds@marksense.test`, `hod.aiml@marksense.test`, `hod.it@marksense.test` |
-| Instructor | `instructor@marksense.test` (Database Systems, Python), `arvind@marksense.test` (Operating Systems) |
+| Instructor | `instructor@marksense.test` (Database Systems), `arvind@marksense.test` (Operating Systems) |
 | Student | `student@marksense.test` |
 | More students | `divya@marksense.test`, `rahul@marksense.test`, `fatima@marksense.test` and ten others, listed under Admin → People |
 
-Most demo tests can be sat once; the Operating Systems revision test allows three attempts. If somebody has already used the main student account, take another one. The sign-in of the admins, both instructors and the main student is locked, so no visitor can shut the next one out.
+Most demo tests can be sat once; the Operating Systems revision test allows three attempts. If somebody has already used the main student account, take another one. The Mid-term asks for a code before it starts: `HALL24`. The sign-in of the admins, both instructors and the main student is locked, so no visitor can shut the next one out.
 
 The starting page has a three-question sample test that needs no account. After signing in to a demo account, a short list suggests three things to try.
 
 The demo admin is public, so it manages only fictional people and those it adds itself. It cannot see or change real accounts, add admins, or send emails.
 
 **Ten-minute tour**
-1. *Student:* start a Revision Test, answer something, refresh the page, submit. Then open "Work on these next".
+1. *Student:* start a Revision Test, answer something, refresh the page, submit. Then open "Work on these next". The Lab Quiz has questions with several right answers, typed numbers and a calculator.
 2. *Instructor:* review the waiting AI questions. One contains a deliberate mistake, and its source quote is flagged. Generate more from a lecture note, then open a course's Register.
-3. *Arvind:* release the results of Operating Systems Unit Test 2. Only then can students see scores and answers.
-4. *Two windows:* start a test as a student. As its instructor, open the test's **Live view** and press **+5 min**. The student's clock changes within a second or two. Close the test and release the results: the student's page shows them without a refresh.
-5. *Reports:* in the **Tests** tab, open Unit Test 1 and look at its Summary, Questions and To check tabs. Then try the **Watch list**, which says why each student is on it.
-6. *Head of department* (`hod.ds@`): open the department. **Who teaches what** is a grid of subjects and sections; choose an instructor in a cell. That person now sees this subject for this section only. The head can choose themself too: an admin may teach, and finds **Your classes** on the overview.
-7. *Admin:* choose **Add instructor**, tick a course and set a first password. Sign in as that person: they must choose their own password before anything else opens.
+3. *Instructor:* open **To check**. Two students handed in the same text. Compare them side by side, then decide. Choose **New assessment** to see the question panel.
+4. *Arvind:* release the results of Operating Systems Unit Test 2. Only then can students see scores and answers.
+5. *Two windows:* start a test as a student. As its instructor, open the test's **Live view** and press **+5 min**. The student's clock changes within a second or two. Close the test and release the results: the student's page shows them without a refresh.
+6. *Reports:* in the **Tests** tab, open Unit Test 1 and look at its Summary, Questions and To check tabs. Then try the **Watch list**, which says why each student is on it.
+7. *Head of department* (`hod.ds@`): open the department. **Who teaches what** is a grid of subjects and sections; choose an instructor in a cell. That person now sees this subject for this section only. The head can choose themself too: an admin may teach, and finds **Your classes** on the overview.
+8. *Admin:* choose **Add instructor**, tick a course and set a first password. Sign in as that person: they must choose their own password before anything else opens.
 
 ## Run it on your computer
 
@@ -96,8 +97,10 @@ server/live.js         who hears about a change, and the clock that opens and cl
 server/store.js        loads from and saves to Cloud Firestore     firestore.rules   only the server's account may enter
 server/signal.js       live updates through Firebase Realtime Database     database.rules.json   who may read and write there
 server/captcha.js      reCAPTCHA check at sign-in     server/mail.js   all emails (Brevo)
-server/integrity.js    signs that a paper deserves a second look
+server/answers.js      the kinds of questions: what a right answer is, and how much a partly right one is worth
+server/integrity.js    signs that a paper deserves a second look     server/alike.js, likeness.js   written work that looks the same
 server/ai.js           prompts, checking of model replies, the offline fallback
+server/settings.js     the AI key from the System page, encrypted
 server/auth.js         session cookie     server/firebase.js   Firebase REST calls
 server/twostep.js      codes from an authenticator app     server/signins.js   sign-in history and lockout
 server/csv.js          reading and writing spreadsheets
@@ -106,7 +109,8 @@ client/src/public.css  starting page and sign-in pages     client/src/app.css   
 client/src/styles.css  shared buttons, tables, charts, forms
 client/src/site.js     your name for the footer line "Designed and built by ..."
 client/src/pages/      one file per screen     client/src/pages/Exam.jsx   the test hall
-tests/                 business rules, access, AI, accounts and invitations, and the added features
+client/src/build.jsx, studio.jsx   setting a test, and the panel for its questions
+tests/                 business rules, access, AI, accounts and invitations, and the added features. reach.test.js tries every address of the API
 ```
 
 ## How each business rule is enforced
@@ -140,11 +144,13 @@ The first real admin comes from the settings, never from the code. Either you ma
 | Guessing passwords | Ten wrong tries close an address for fifteen minutes, counted in the database, so it holds on every server instance. Unknown addresses behave the same. Very common passwords are refused |
 | Scripts at the sign-in page | Google reCAPTCHA v3, when its keys are set. If Google does not answer, people are let through and the limits above still hold |
 | Stolen password | Two-step sign-in with an authenticator app (RFC 6238) or a code by email (ten minutes, five tries). Codes and recovery codes work once. The secret is stored encrypted |
-| Stolen session | The cookie is `httpOnly` and `SameSite`, lasts 12 hours, or 30 days with "Remember me", and ends everywhere when the password changes. Everyone sees their recent sign-ins |
+| Stolen session | The cookie is `httpOnly` and `SameSite` and lasts 12 hours, or 30 days with "Remember me". Signing out ends the session on the server too, so a copy of it is worth nothing. A new password ends all of them. Everyone sees their recent sign-ins |
 | Website and API at different addresses | Only `WEB_ORIGIN` may call the API. Browsers block cookies there, so the session is a header, kept in the browser's storage. That is weaker than an `httpOnly` cookie if a script were ever injected; the strict content security policy is what guards against that. File links use a ticket for one file and one minute |
 | Live updates | Each person's line has an address of 43 random characters. Listing them is refused, only the server's account can write, and signing out other devices changes the address |
 | Requests from other sites | Refused by `SameSite` and by a second check of `Sec-Fetch-Site` |
-| Reading other people's data | Role and ownership are checked on the server for every request, with tests for each role |
+| Reading other people's data | Role and ownership are checked on the server for every request. `tests/reach.test.js` reads the list of addresses from the app and tries each one: without a sign-in, as a student with other people's numbers, as a teacher of another course and as the head of another department |
+| Keys | None in the code or its history. The AI key is set on Render or on the System page, where it is stored encrypted and only its last four characters are ever shown. Error logs leave it out |
+| Overloading the server | Each person can send 900 requests a minute, 240 of them changes. Uploads are limited in size, number of fields and pages, a PDF gets 20 seconds, and very long lines in a pasted paper are cut |
 | Public demo admin | Limited to demo people, see *Test accounts* |
 | Injected SQL, scripts and formulas | Parameters in every query, React escaping with a strict content security policy, and escaped cells in CSV exports |
 
@@ -232,17 +238,21 @@ Also: search across everything (Ctrl K), dark mode, source check for AI question
 
 | Tool | What it does |
 |---|---|
-| Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and these have sections such as Alpha, Beta and Gamma. One main admin sees everything; a head of department manages only their own Admins can teach as well: an instructor who becomes the head keeps their classes. |
+| Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and these have sections such as Alpha, Beta and Gamma. One main admin sees everything; a head of department manages only their own. Admins can teach as well: an instructor who becomes the head keeps their classes. |
 | Who teaches what | An instructor is chosen for each subject **and** section, and sees only those students. Assessments, written work, polls and announcements go to one section, several or the whole course |
 | Classes and attendance | A timetable with a register for each class. Everyone starts as present, so only the exceptions are marked |
 | Setting an assessment | One window in four steps: for whom, questions, time and rules, check. The main admin picks the branch, then the course and its sections; an instructor starts at their own courses. Every question is shown with its right answer before anything is set |
 | Told at once | Students get a window on their open page when something new is set, and at their next visit if they were away. It never covers a running test and never holds an answer |
 | Written work | Questions with their own marks and a marking guide only teachers see, written by hand or drafted by AI. Students answer each question or hand in a file, and the marks per question add up |
+| Panel for questions | Beside the test: the question bank with filters, **Pick 10 for me**, writing by hand, pasting a paper and the AI. The test stands next to it with marks, order and a view as the student will see it |
+| Kinds of questions | One right answer, several (with part marks if the instructor wants), true or false, and a number with a margin. Code between backticks is shown as code |
+| Rules of a test | A code that is only told in the room, other questions for each student from a larger pool, one question at a time without going back, a calculator, negative marks, full screen |
+| Same work handed in | Every hand-in is compared with the others for that task: text, file and link. The instructor and the admins are told at once, and by email the first time. **To check** shows both side by side with the same passages marked. Nothing happens to a student until a person decides |
 | Question papers | Paste a paper typed in Word: numbered questions, options A to D, and the answers after each question or as a key at the end. It is checked line by line before anything is saved |
 | Polls | A quick question to the class, with the count updating live |
 | Watch list | Students with a low average, low attendance or missed work, always with the reason |
 | Person page | One page with a student's courses, tests, attendance, written work and study days |
-| Admin | Changes for many people at once, a recycle bin, an activity log and a system page |
+| Admin | Changes for many people at once, a recycle bin, an activity log and a system page, where the main admin can also enter the key for the AI |
 | Reports | By test, student, watch list, attendance, batch, topic, instructor and single result, each with a CSV download |
 
 ### Design
@@ -286,7 +296,8 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 
 ## Known limitations
 
-- Only single-answer questions with four options.
+- A timed test has questions that a program can mark: one right answer, several, true or false, or a number. Longer answers belong to written work, which a person marks.
+- The comparison of written work finds copied text, files and links within one task. Somebody who rewrites everything in their own words is not found, and a scanned page has no text to compare.
 - The server holds all data in memory. That suits a college department, not a million rows, and only one server can run at a time.
 - Firestore's free plan allows 50,000 reads and 20,000 writes a day. One start of the server takes about 1,700 reads.
 - Files are limited to 4 MB and stored with the data. Scanned PDFs have no text for the AI to read.
@@ -297,7 +308,7 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 - Demo accounts are shared, so visitors at the same time see each other's changes. The demo admin cannot reach real people, but it still sees all courses and reports. For real classes, start with `SEED_DEMO=false`. `SEED_DEMO=remove` takes the sample college out of a database that is already in use and keeps real people and their work.
 - The policies have not been reviewed by a lawyer, and people under 18 cannot be given real accounts, because parental permission cannot be verified.
 - Brevo's free plan limits how many emails go out each day. New timetable entries, polls and materials are shown in the app only.
-- The free server sleeps when nobody visits and needs up to a minute to start. The website does not wait for it: the starting page opens at once, and a signed-in person sees the pages they saw last, with a note that new numbers are on their way. Signing in and every change do wait. To make that possible the browser keeps a copy of the overview pages for a week, until the person signs out.
+- The free server sleeps when nobody visits and needs up to a minute to start. The website does not wait for it: the starting page opens at once, and a signed-in person sees every menu page as it was last time, until the new numbers replace it. Only Assessments, which are live, say that they are starting. Signing in and every change do wait. To make that possible the browser keeps a copy of the first page behind each menu entry until the person signs out, for a week at most, and lists of people for a day. Marks and answers of students are not kept. While somebody is using the website, it does not fall asleep.
 - Emails can land in spam, because the free setup has no sending domain of its own.
 - Deactivating or erasing somebody ends their access here, but their sign-in record in Firebase has to be deleted in the Firebase console.
 - The sample test on the starting page is marked in the browser. The real tests never are.

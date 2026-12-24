@@ -19,7 +19,7 @@ export function Oops({ kind = 404, children, full }) {
   return full ? <main className="oops-full"><p><a href="/" aria-label="Marksense home"><Logo /></a></p>{body}</main> : body;
 }
 /** Addresses that exist for somebody. Anything else is a wrong address. */
-const REAL = /^\/(courses|classes|assignments|materials|tests|progress|exam|results|practice|review|assessments|papers|reports|people|departments|manage-courses|activity|bin|system|notifications|calendar|account|doubts|login)(\/|$)/;
+const REAL = /^\/(courses|classes|assignments|materials|tests|progress|exam|results|practice|review|assessments|papers|reports|checks|people|departments|manage-courses|activity|bin|system|notifications|calendar|account|doubts|login)(\/|$)/;
 export const exists = (path) => REAL.test(path);
 
 /** Every address without a page of its own: the sign-in page for visitors, 403 for another role, 404 for a wrong address. */
@@ -38,13 +38,16 @@ export class Safety extends Component {
     return <Oops kind={500} full={this.props.full}><button type="button" className="btn primary" onClick={() => window.location.reload()}>Load the page again</button><a className="btn" href="/">Go to the start page</a></Oops>;
   }
 }
-/** Says in one line why nothing new arrives: no connection, or a server that is just starting. */
+/** Assessments run live on the server. If it is still starting when somebody opens them, the page says so in its middle. No other page mentions it. */
+export function Starting() {
+  return useServer() === 'waking' ? <div className="starting no-print" role="status"><span className="spin" aria-hidden="true" /><b>Live assessments are starting</b><p>This can take up to a minute. The page fills in by itself.</p></div> : null;
+}
+/** Says in one line why nothing new arrives. */
 export function OfflineBar() {
   const [off, setOff] = useState(!navigator.onLine), server = useServer();
   useEffect(() => { const look = () => setOff(!navigator.onLine); window.addEventListener('online', look); window.addEventListener('offline', look); return () => { window.removeEventListener('online', look); window.removeEventListener('offline', look); }; }, []);
   const again = () => window.dispatchEvent(new CustomEvent('live', { detail: { kind: 'refresh' } }));
   if (off) return <p className="offline-bar no-print" role="status">You are offline. This page shows what was loaded before.</p>;
-  if (server === 'waking') return <p className="offline-bar waiting no-print" role="status"><span className="spin" aria-hidden="true" /><span><b>The server is starting.</b> This takes up to a minute. Look around meanwhile, new numbers appear by themselves.</span></p>;
-  if (server === 'down') return <p className="offline-bar no-print" role="status">The server does not answer at the moment. <button type="button" className="link-btn" onClick={again}>Try again</button></p>;
+  if (server === 'down') return <p className="offline-bar no-print" role="status">New numbers cannot be loaded at the moment. This page shows what you saw last. <button type="button" className="link-btn" onClick={again}>Try again</button></p>;
   return null;
 }

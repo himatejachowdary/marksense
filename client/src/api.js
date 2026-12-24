@@ -19,26 +19,34 @@ const session = () => {
 export const apart = Boolean(AWAY);
 
 // ---- what this browser saw last ----
-// The start pages are kept here, so that they open at once, also while the server is still asleep. The new answer replaces them.
-// Signing out deletes it all. Papers, answers and lists of people are never kept.
-const KEEP = /^\/(me\/(dashboard|tests|calendar|notifications)|today|teach\/dashboard|courses\?search=|courses|classes|assessments|admin\/overview\?department=|admin\/departments|auth\/config)$/;
-const WEEK = 7 * 864e5;
+// The first page behind every menu entry is kept here, so that it opens at once, also while the server is still asleep. The new
+// answer replaces it. Signing out deletes it all. Marks and answers of students, papers and whatever looks suspicious are never
+// written down: those pages are remembered only until this tab is closed.
+const KEEP = /^\/(me\/(dashboard|tests|calendar|notifications|account|security|growth)|today|teach\/dashboard|courses(\?(brief=yes|search=(&archived=&department=)?))?|classes|assessments|assignments|auth\/config|admin\/(overview\?department=|departments|system|bin|users\?status=&search=&department=&section=&role=\w+|activity\?role=&area=&day=&search=)|reports\/tests\?course=&search=&from=&to=)$/;
+const TAB = /^\/(checks|reports\/\w+(\?|$)|courses\/\d+$|admin\/departments\/\d+$|admin\/users\/\d+\/profile$)/;
+const WEEK = 7 * 864e5, DAY = 864e5, seen = new Map();
+const keptFor = (path) => (/^\/admin\/(users|activity|bin)/.test(path) ? DAY : WEEK); // names of other people: a day
 function recall(path) {
-  if (!path || !KEEP.test(path)) return null;
-  try { const x = JSON.parse(localStorage.getItem(`seen ${path}`)); return x && Date.now() - x.at < WEEK ? x.data : null; } catch { return null; }
+  if (!path) return null;
+  if (seen.has(path)) return seen.get(path);
+  if (!KEEP.test(path)) return null;
+  try { const x = JSON.parse(localStorage.getItem(`seen ${path}`)); return x && Date.now() - x.at < keptFor(path) ? x.data : null; } catch { return null; }
 }
 function keep(path, data) {
-  if (!KEEP.test(path) || !lastUser()) return;
-  try { localStorage.setItem(`seen ${path}`, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full or switched off */ }
+  const disk = KEEP.test(path);
+  if (!lastUser() || !(disk || TAB.test(path))) return;
+  seen.set(path, data);
+  if (disk) try { localStorage.setItem(`seen ${path}`, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full or switched off */ }
 }
 export const lastUser = () => { try { return JSON.parse(localStorage.getItem('who')); } catch { return null; } };
 export const keepUser = (u) => { try { if (lastUser()?.id !== u.id) forgetSeen(); localStorage.setItem('who', JSON.stringify(u)); } catch { /* as above */ } };
-function forgetSeen() { for (const k of Object.keys(localStorage)) if (k === 'who' || k.startsWith('seen ')) localStorage.removeItem(k); }
+function forgetSeen() { seen.clear(); for (const k of Object.keys(localStorage)) if (k === 'who' || k.startsWith('seen ')) localStorage.removeItem(k); }
 export const forget = () => { localStorage.removeItem('session'); forgetSeen(); };
 
 // ---- a server that sleeps ----
-// The free server stops after a quiet quarter of an hour and needs up to a minute to start. No page waits for it. Requests wait
-// here until it answers, so none is lost and no change is sent twice.
+// The free server stops after a quiet quarter of an hour and needs up to a minute to start. It is woken when somebody opens the
+// website, and stays awake while somebody uses it. No page waits for it. Requests wait here until it answers, so none is lost and
+// no change is sent twice.
 let heard = 0, waking = null, server = 'awake'; // awake, waking, down
 const listeners = new Set();
 const now = (state) => { if (server !== state) { server = state; listeners.forEach((f) => f()); } };
@@ -67,6 +75,15 @@ export function wake() {
 }
 /** A visitor who is not signed in need not wait for a server that sleeps. This only wakes it up, in the background. */
 export const stranger = () => { if (!AWAY || session()) return false; wake().catch(() => {}); return true; };
+
+// Whoever works in this tab keeps the server awake. A tab that nobody touched for half an hour does not.
+if (AWAY) {
+  let used = Date.now();
+  const look = () => { if (!document.hidden && session() && Date.now() - used < 30 * 60_000) wake().catch(() => {}); };
+  const touched = () => { const rested = Date.now() - used > 60_000; used = Date.now(); if (rested) look(); };
+  for (const e of ['pointerdown', 'keydown', 'pointermove', 'visibilitychange']) document.addEventListener(e, touched, { passive: true });
+  setInterval(look, 60_000);
+}
 
 /** twice: this change may be sent again when no answer came, because doing it two times does no harm. */
 export async function api(path, { method = 'GET', body, headers, twice = method === 'GET' } = {}) {
@@ -102,6 +119,10 @@ function shared(path) {
   if (!flying.has(key)) flying.set(key, api(path).finally(() => flying.delete(key)));
   return flying.get(key);
 }
+/** Fetches pages before somebody clicks on them, one after the other, so that they open at once. */
+export async function ahead(paths, stop) {
+  for (const p of paths) { if (stop()) return; if (!seen.has(p)) await shared(p).catch(() => {}); }
+}
 /** The live line of our own server, for a website at another address. */
 export const liveLine = async () => `${AWAY}/api/live?ticket=${(await api('/ticket', { method: 'POST', body: { path: '/api/live' } })).ticket}`;
 /** Links to files. A browser sends no header with those, so each click gets a ticket that opens this one file for a minute. */
@@ -117,11 +138,11 @@ export const post = (p, body = {}, more) => api(p, { method: 'POST', body, ...mo
 /**
  * Loads a path and ignores answers that arrive after the path has changed.
  * It asks again when live.jsx hears that something changed, while the old data stays on screen.
- * It begins with what this browser saw last, if that is kept. Without a path it waits. `of` is the path the data belongs to, because the old data stays while the next one is on its way.
+ * It begins with what this browser saw last, if that is kept. Without a path it waits. `old` says that this is still the kept copy. `of` is the path the data belongs to, because the old data stays while the next one is on its way.
  * live: false keeps still (a quiz in progress). progress: true also follows every saved answer (the live view).
  */
 export function useLoad(path, { live = true, progress = false } = {}) {
-  const [state, set] = useState(() => { const old = recall(path); return { data: old, error: null, loading: true, ...(old && { of: path }) }; });
+  const [state, set] = useState(() => { const old = recall(path); return { data: old, error: null, loading: true, ...(old && { of: path, old: true }) }; });
   const latest = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++latest.current;
@@ -130,7 +151,8 @@ export function useLoad(path, { live = true, progress = false } = {}) {
     try { const data = await shared(path); if (mine === latest.current) set({ data, error: null, loading: false, of: path }); }
     catch (error) { if (mine === latest.current) set((s) => (s.data && !(error.status < 500) ? { ...s, loading: false } : { data: null, error, loading: false })); }
   }, [path]);
-  useEffect(() => { reload(); return () => { latest.current++; }; }, [reload]);
+  // Another choice in a filter or a tab: what is known about it comes first here as well.
+  useEffect(() => { const old = recall(path); if (old) set({ data: old, error: null, loading: true, of: path, old: true }); reload(); return () => { latest.current++; }; }, [reload]);
   useEffect(() => {
     if (!live) return;
     let timer = null;
@@ -159,9 +181,9 @@ export function when(v, now = Date.now()) {
   return m <= 0 ? 'now' : m < 60 ? `in ${m} min` : m < 24 * 60 ? `in ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : dateTime(v);
 }
 /** A random mark for this browser. The server uses it only to see that a paper was opened on a second device. */
-export const device = () => { let d = localStorage.getItem('device'); if (!d) localStorage.setItem('device', d = `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`); return d; };
+export const device = () => { let d = localStorage.getItem('device'); if (!d) localStorage.setItem('device', d = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(36).padStart(2, '0')).join('')); return d; };
 export const num = (n) => (n == null ? '–' : Number.isInteger(n) ? n : Number(n.toFixed(2)));
-export const LETTERS = ['A', 'B', 'C', 'D'];
+export const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 /** A date as a datetime-local field wants it, and back. */
 export const forInput = (v) => { const d = new Date(v); return new Date(d - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 export const timeOnly = (v) => new Date(v).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });

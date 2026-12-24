@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, date, dateTime, plural, post, useLoad } from '../api.js';
-import { ConfirmButton, Empty, Load, Mark, Outcome, Stats, StudyDays, Title, Trend, useAction } from '../ui.jsx';
+import { ConfirmButton, Empty, Field, Load, Mark, Modal, Outcome, Stats, StudyDays, Title, Trend, useAction } from '../ui.jsx';
 import { DayColumns } from '../charts.jsx';
 import { VERB } from './Activity.jsx';
 
@@ -25,14 +26,24 @@ export function Bin() {
 }
 const size = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
 const upFor = (m) => (m < 60 ? plural(m, 'minute') : m < 2880 ? plural(Math.floor(m / 60), 'hour') : plural(Math.floor(m / 1440), 'day'));
+/** The key of the AI service. It goes to the server once and is never shown again. */
+function AiKey({ d, reload }) {
+  const [open, setOpen] = useState(false), [run, busy] = useAction(), k = d.ai_key;
+  const save = async (e) => { e.preventDefault(); if (await run(() => api('/admin/ai-key', { method: 'PUT', body: { key: e.target.key.value } }), 'The key works. AI is connected.')) { setOpen(false); reload(); } };
+  return <section><h2>AI key</h2><p>{k ? <>The key ending in <b className="code">{k.hint}</b> is in use{k.by && `, set by ${k.by}`} on {dateTime(k.changed_at)}.</> : d.ai ? 'The key from the settings of the server is in use. A key you enter here goes before it.' : 'With a key from Google AI Studio, questions and marking guides are written from your manuals. Google has a free plan for it.'}</p>
+    {d.can_set_key ? <div className="actions"><button className="btn primary" onClick={() => setOpen(true)}>{k ? 'Change the key' : 'Add a key'}</button>{k && <ConfirmButton className="btn danger-text" danger title="Remove the AI key?" text="Questions are then drafted without AI, unless the settings of the server have a key." yes="Remove it" onYes={async () => { await api('/admin/ai-key', { method: 'DELETE' }); reload(); }}>Remove</ConfirmButton>}</div> : <p className="muted">This cannot be changed in the demo.</p>}
+    {open && <Modal title={k ? 'Change the AI key' : 'Add an AI key'} onClose={() => setOpen(false)}><form onSubmit={save}><p>Make a key in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>, copy it and paste it here. Use a new one that has not been sent in a chat or an email.</p>
+      <Field label="Key" hint="It is tried out first, then stored encrypted. Nobody can read it here again."><input name="key" type="password" required minLength={20} maxLength={300} autoComplete="off" spellCheck={false} /></Field>
+      <div className="form-foot"><button className="btn primary" disabled={busy}>{busy ? 'Trying it out…' : 'Save key'}</button><button type="button" className="link-btn" onClick={() => setOpen(false)}>Cancel</button></div></form></Modal>}</section>;
+}
 export function System() {
   const s = useLoad('/admin/system');
   return <><Title sub="Is everything running? Keys and addresses are never shown here.">System</Title><Load state={s} what="the system page">{(d) => <>
     <Stats items={[[d.live ?? '–', 'pages open now'], [d.signed_in, 'sign-ins in 24 hours'], [d.refused, 'refused in 24 hours', d.refused > 20 ? 'warn' : ''], [size(d.bytes), 'database']]} />
     <div className="split even"><section><h2>Services</h2><ul className="list">{[
       ['Database', 'Answering', true, `Server up for ${upFor(d.up_minutes)}`], ['AI', d.ai ? 'Connected' : 'Not connected', d.ai, d.ai ? `${d.ai}, used ${plural(d.ai_week, 'time')} this week` : 'A simple question writer without AI is used until a key is added'],
-      ['Password emails', d.email ? 'Set up' : 'Not set up', d.email, d.email ? 'Sent by Firebase' : 'Give people a first password by hand'], ['Live updates', d.live == null ? 'Every 20 seconds' : 'At once', d.live != null, d.live == null ? 'This host cannot keep a line open' : 'Results and news appear without a refresh']].map(([t, v, ok, note]) => <li key={t}><div><b>{t}</b><small>{note}</small></div><span className={ok ? 'pass' : 'muted'}>{ok && '✓ '}{v}</span></li>)}</ul></section>
-      <section><h2>Sign-ins</h2><DayColumns days={d.days} value="signed_in" what="sign-in" /><p className="muted">{plural(d.days.reduce((n, x) => n + x.refused, 0), 'attempt')} with a wrong password or code in these 14 days.</p></section>
+      ['Password emails', d.email ? 'Set up' : 'Not set up', d.email, d.email ? 'Sent by Firebase' : 'Give people a first password by hand'], ['Live updates', d.live == null ? 'Every 20 seconds' : 'At once', d.live != null, d.live == null ? 'This host cannot keep a line open' : 'Results and news appear without a refresh']].map(([t, v, ok, note]) => <li key={t}><div><b>{t}</b><small>{s.old ? 'What this page showed last is being checked' : note}</small></div><span className={ok && !s.old ? 'pass' : 'muted'}>{s.old ? 'Checking' : <>{ok && '✓ '}{v}</>}</span></li>)}</ul></section>
+      <AiKey d={d} reload={s.reload} /><section><h2>Sign-ins</h2><DayColumns days={d.days} value="signed_in" what="sign-in" /><p className="muted">{plural(d.days.reduce((n, x) => n + x.refused, 0), 'attempt')} with a wrong password or code in these 14 days.</p></section>
       <section><h2>Two-step sign-in</h2><p><b className="big-score">{d.two_step}<i> of {d.staff} staff</i></b></p><p className="muted">{d.two_step < d.staff ? 'Staff accounts can see marks. Ask them to turn it on under Account.' : 'Every staff account is protected by a second step.'}</p></section>
       <section><h2>What is stored</h2><dl className="pairs">{[['Questions', 'questions'], ['Answers in assessments', 'answers'], ['Materials', 'materials'], ['Attendance marks', 'attendance'], ['Written work handed in', 'submissions'], ['Lines in the activity log', 'activity']].map(([l, k]) => <div key={k} style={{ display: 'contents' }}><dt>{l}</dt><dd><b>{d.records[k].toLocaleString('en-IN')}</b></dd></div>)}</dl></section></div></>}</Load></>;
 }

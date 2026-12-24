@@ -6,11 +6,26 @@ import { HttpError } from './http.js';
 // by commas: when the first one is busy or over its free limit, the next one is asked.
 // The key stays on the server; browsers never see it.
 const GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/openai';
-const config = () => {
-  const e = process.env, key = e.AI_API_KEY || e.GEMINI_API_KEY, base = (e.AI_BASE_URL || (e.GEMINI_API_KEY ? GOOGLE : '')).replace(/\/$/, ''), google = base === GOOGLE;
+let own = null; // the key from the System page, see settings.js. It goes before the ones in the server's settings.
+export const useKey = (key) => { own = key; };
+const config = (k = own) => {
+  const e = process.env, key = k || e.AI_API_KEY || e.GEMINI_API_KEY, base = (e.AI_BASE_URL || (k || e.GEMINI_API_KEY ? GOOGLE : '')).replace(/\/$/, ''), google = base === GOOGLE;
   const models = (e.AI_MODEL || (google ? 'gemini-3.8-flash,gemini-3.5-flash-lite' : '')).split(',').map((m) => m.trim()).filter(Boolean);
   return { base, key, models, google, reads: google ? 120_000 : 14_000 };
 };
+/** Does the AI service accept this key? Returns null when it does, or what to tell the admin. */
+export async function tryKey(key) {
+  const { base, models } = config(key);
+  let last;
+  for (const model of models) {
+    try {
+      const res = await fetch(`${base}/chat/completions`, { method: 'POST', signal: AbortSignal.timeout(20_000), headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Reply with the word ready.' }] }) });
+      if (res.ok || res.status === 429) return null; // 429: the key is right, only today's free requests are used up
+      last = res.status; console.error('AI key check:', res.status, (await res.text()).replaceAll(key, '…').slice(0, 160));
+    } catch { last = 0; }
+  }
+  return last === 0 || last >= 500 ? 'The AI service does not answer right now. Try again in a minute.' : 'The AI service did not accept this key. Copy it once more from Google AI Studio, all of it.';
+}
 export const aiReady = () => { const c = config(); return Boolean(c.base && c.key && c.models.length); };
 export const aiLabel = () => (aiReady() ? config().models[0] : 'offline drafter');
 
@@ -33,7 +48,7 @@ async function chat(messages, { json = false } = {}) {
         if (text) return { text, model };
         error = new Error(`${model} returned an empty message`); break;
       }
-      error = new Error(`AI provider answered ${res.status} for ${model}: ${(await res.text()).slice(0, 200)}`);
+      error = new Error(`AI provider answered ${res.status} for ${model}: ${(await res.text()).replaceAll(key, '…').slice(0, 200)}`);
       if (res.status !== 400) break; // only a refused setting is worth a second try with the same model
     } catch (e) { error = e; break; }
   }

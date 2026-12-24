@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { LETTERS, dateTime, num, post, useLoad } from '../api.js';
+import { dateTime, num, post, useLoad } from '../api.js';
+import { Bubble, Rich, chosenOnes, isAnswered, numberText, rightOnes } from '../answer.jsx';
 import { PaperCheck } from './TestReport.jsx';
 import { ConfirmButton, Field, Load, Modal, Outcome, Title, TopicBars, useAction } from '../ui.jsx';
 
@@ -29,6 +30,14 @@ function EditMarks({ r, onDone }) {
     <div className="form-foot"><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn primary" disabled={busy}>Save marks</button></div></form></Modal>}</>;
 }
 
+/** What was answered next to what is right. The options stand in the order this student saw. */
+function Given({ q, staff }) {
+  const mine = staff ? 'Chosen' : 'Your answer';
+  if (q.kind === 'number') return <ul>{q.reply != null && <li className={q.is_correct ? 'right' : 'wrong'}><span className="bubble on">=</span><b>{num(q.reply)}</b><em>{mine}{q.is_correct && ', right'}</em></li>}{!(q.is_correct && !q.key.within) && <li className="right"><span className="bubble">=</span>{numberText(q.key)}<em>Right answer</em></li>}</ul>;
+  const right = rightOnes(q), on = chosenOnes(q);
+  return <ul>{q.order.map((k, i) => <li key={k} className={right.includes(k) ? 'right' : on.includes(k) ? 'wrong' : ''}><Bubble q={q} i={i} on={on.includes(k)} /><Rich text={q.options[k]} /><em>{[right.includes(k) && 'Right answer', on.includes(k) && mine].filter(Boolean).join(', ')}</em></li>)}</ul>;
+}
+
 export default function Result({ staff }) {
   const { id } = useParams();
   const s = useLoad(staff ? `/teach/attempts/${id}` : `/attempts/${id}/result`);
@@ -43,10 +52,10 @@ export default function Result({ staff }) {
         <section><h2>By topic</h2><TopicBars rows={r.topics} /></section></div>
       <section><div className="head-row"><h2>Answers</h2><label className="check"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />Only what went wrong</label></div>
         <ol className="answers">{r.questions.map((q, n) => (!only || !q.is_correct) && <li key={q.id} value={n + 1}>
-          <p className="q"><b>{q.text}</b><span className={q.is_correct ? 'pass' : 'fail'}>{q.is_correct ? '✓' : '✗'} {num(q.marks_awarded)}/{q.marks}</span></p>
-          <ul>{q.order.map((k, i) => <li key={k} className={k === q.correct ? 'right' : k === q.chosen ? 'wrong' : ''}><span className={`bubble ${k === q.chosen ? 'on' : ''}`}>{LETTERS[i]}</span>{q.options[k]}<em>{k === q.correct ? 'Correct answer' : ''}{k === q.chosen ? (k === q.correct ? `, ${staff ? 'chosen' : 'yours'}` : staff ? 'Chosen' : 'Your answer') : ''}</em></li>)}</ul>
-          {q.chosen == null && <p className="fail">Not answered</p>}
-          {q.explanation && <p className="explain">{q.explanation}</p>}
+          <p className="q"><b><Rich text={q.text} /></b><span className={q.is_correct ? 'pass' : 'fail'}>{q.is_correct ? '✓' : q.marks_awarded > 0 ? '½' : '✗'} {num(q.marks_awarded)}/{q.marks}</span></p>
+          <Given q={q} staff={staff} />
+          {!isAnswered(q) && <p className="fail">Not answered</p>}
+          {q.explanation && <p className="explain"><Rich text={q.explanation} /></p>}{q.seconds > 0 && <p className="hint">{q.seconds < 60 ? `${q.seconds} seconds` : `${Math.floor(q.seconds / 60)} min ${q.seconds % 60} s`} on this question</p>}
           {!staff && <ReportQuestion attempt={r.id} q={q} sent={r.reported.includes(q.id)} onDone={s.reload} />}</li>)}</ol></section></>}
   </>}</Load>;
 }

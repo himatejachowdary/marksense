@@ -5,7 +5,8 @@ import { allow } from '../auth.js';
 import { check, courseFor, fail, id } from '../http.js';
 import crypto from 'node:crypto';
 import { finalize, recount, sweepExpired } from '../grading.js';
-import { EVENTS } from '../integrity.js';
+import { ANSWERED, answerText, readReply } from '../answers.js';
+import { EVENTS, checkPapers } from '../integrity.js';
 import { progress, publish } from '../live.js';
 import { recommendations, releasedResults, studyDays, topicMastery } from '../analytics.js';
 import { writeStudyPlan } from '../ai.js';
@@ -19,6 +20,12 @@ const shuffled = (a) => {
   for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; }
   return x;
 };
+/** n questions by chance. The topics take turns, so that no paper has only one of them. */
+function drawn(list, n) {
+  const piles = shuffled(Object.values(Object.groupBy(shuffled(list), (q) => q.topic_id))), out = new Set();
+  for (let i = 0; out.size < n; i++) { const q = piles[i % piles.length].pop(); if (q) out.add(q); }
+  return list.filter((q) => out.has(q));
+}
 
 /**
  * A student's tests with everything a list needs. `attempt_id` is the paper that counts, `open_attempt` the one being
@@ -26,7 +33,7 @@ const shuffled = (a) => {
  */
 export const studentTests = (studentId, courseId = null) => many(
   `select x.*, case when x.open_attempt is null and x.phase='open' then greatest(0, x.allowed - x.used) else 0 end as tries_left from (
-     select s.id, s.title, s.phase, (s.duration_min * (100 + u.extra_time_pct) / 100)::int as duration_min, s.pass_pct, s.negative_pct, s.opens_at, s.closes_at, s.question_count, s.total_marks, s.released, s.guard,
+     select s.id, s.title, s.phase, (s.duration_min * (100 + u.extra_time_pct) / 100)::int as duration_min, s.pass_pct, s.negative_pct, s.opens_at, s.closes_at, s.question_count, s.total_marks, s.released, s.guard, s.one_way, s.calculator, s.entry_code is not null as needs_code,
        c.id as course_id, c.code, c.title as course,
        s.max_attempts + coalesce((select extra from extra_attempts e where e.assessment_id=s.id and e.student_id=u.id), 0) as allowed,
        (select count(*)::int from attempts t where t.assessment_id=s.id and t.student_id=u.id) as used,
@@ -73,16 +80,23 @@ r.post('/assessments/:id/start', student, async (req, res) => {
   if (sat.length >= allowed) fail(409, allowed === 1 ? 'You have already submitted this assessment.' : `You have used all ${allowed} attempts.`);
   if (a.phase !== 'open') fail(409, a.phase === 'scheduled' ? 'This assessment has not opened yet.' : 'This assessment is closed.');
 
-  const qs = await many('select question_id from assessment_questions where assessment_id=$1 order by position', [a.id]);
-  const mix = a.shuffle ? shuffled : (x) => x;
-  const layout = mix(qs).map((q) => ({ q: q.question_id, o: mix([0, 1, 2, 3]) }));
+  if (a.entry_code) {
+    const { code } = check(z.object({ code: z.string().max(40).default('') }), req.body ?? {});
+    const wrong = await one(`select count(*)::int as n from activity where user_id=$1 and action='attempt.code' and created_at > now() - interval '10 minutes'`, [req.user.id]);
+    if (wrong.n >= 8) fail(429, 'Too many wrong codes. Ask your instructor, and try again in ten minutes.');
+    if (code.trim().toUpperCase() !== a.entry_code) { if (code.trim()) await log(req.user.id, 'attempt.code', `wrong entry code, ${a.title}`); fail(403, 'That is not the entry code. Your instructor says it in the room.'); }
+  }
+
+  const all = await many('select aq.question_id, q.topic_id, jsonb_array_length(q.options) as n from assessment_questions aq join questions q on q.id=aq.question_id where aq.assessment_id=$1 order by aq.position', [a.id]);
+  const mix = a.shuffle ? shuffled : (x) => x, count = (n) => Array.from({ length: n }, (_, i) => i);
+  const layout = mix(a.question_count < all.length ? drawn(all, a.question_count) : all).map((q) => ({ q: q.question_id, o: q.n > 2 ? mix(count(q.n)) : count(q.n) })); // "True, False" stays in that order
   const attempt = await tx(async (c) => {
     // The deadline is fixed here, by the database clock. Refreshing the page cannot move it.
     const t = await one(
       `insert into attempts (assessment_id, student_id, layout, attempt_no, counts, deadline_at)
        select id, $2, $3, $4, false, least(now() + duration_min * interval '1 minute' * (100 + (select extra_time_pct from users where id=$2)) / 100, closes_at) from assessments where id=$1 and closes_at > now()
        on conflict do nothing returning id`, [a.id, req.user.id, JSON.stringify(layout), sat.length + 1], c);
-    if (t) await c.query('insert into answers (attempt_id, question_id) select $1, question_id from assessment_questions where assessment_id=$2', [t.id, a.id]);
+    if (t) await c.query('insert into answers (attempt_id, question_id) select $1, unnest($2::int[])', [t.id, layout.map((x) => x.q)]);
     if (t) await recount(c, a.id, req.user.id);
     return t;
   });
@@ -97,7 +111,7 @@ r.post('/assessments/:id/start', student, async (req, res) => {
 
 async function attemptFor(user, attemptId) {
   const t = await one(
-    `select t.*, now() as server_now, t.deadline_at <= now() as expired, s.title, s.instructions, s.guard, s.max_attempts, s.pass_pct, s.negative_pct, s.released, s.course_id, c.code, c.title as course
+    `select t.*, now() as server_now, t.deadline_at <= now() as expired, s.title, s.instructions, s.guard, s.one_way, s.calculator, s.partial, s.max_attempts, s.pass_pct, s.negative_pct, s.released, s.course_id, c.code, c.title as course
      from attempts t join assessment_state s on s.id=t.assessment_id join courses c on c.id=s.course_id
      where t.id=$1 and t.student_id=$2`, [id(attemptId), user.id]);
   return t ?? fail(404, 'Attempt not found');
@@ -112,24 +126,44 @@ r.get('/attempts/:id', student, async (req, res) => {
     if (!t.device) await one('update attempts set device=$2 where id=$1 returning id', [t.id, mark]);
     else if (t.device !== mark) { await one("insert into attempt_events (attempt_id, kind) values ($1,'device') returning id", [t.id]); await one('update attempts set device=$2 where id=$1 returning id', [t.id, mark]); progress(t.assessment_id, t.course_id); }
   }
-  // Only text and options are selected. The correct option never leaves the server here.
-  const qs = await many(
-    `select q.id, q.text, q.options, aq.marks, an.chosen, an.flagged from answers an join questions q on q.id=an.question_id
-     join assessment_questions aq on aq.question_id=q.id and aq.assessment_id=$2 where an.attempt_id=$1`, [t.id, t.assessment_id]);
-  const by = new Map(qs.map((q) => [q.id, q]));
   res.json({
-    id: t.id, title: t.title, code: t.code, course: t.course, instructions: t.instructions, guard: t.guard, attempt_no: t.attempt_no, pass_pct: t.pass_pct, negative_pct: t.negative_pct,
-    started_at: t.started_at, deadline_at: t.deadline_at, server_now: t.server_now,
-    questions: t.layout.map(({ q, o }) => { const x = by.get(q); return { id: q, text: x.text, marks: x.marks, chosen: x.chosen, flagged: x.flagged, options: o.map((k) => ({ key: k, text: x.options[k] })) }; }),
+    id: t.id, title: t.title, code: t.code, course: t.course, instructions: t.instructions, guard: t.guard, one_way: t.one_way, calculator: t.calculator, partial: t.partial, attempt_no: t.attempt_no, pass_pct: t.pass_pct, negative_pct: t.negative_pct,
+    started_at: t.started_at, deadline_at: t.deadline_at, server_now: t.server_now, total: t.layout.length, place: t.place, questions: await paperOf(t),
   });
 });
+/** The questions as this student sees them. Only text and options are selected: the right answer never leaves the server here.
+ * When there is no way back, only the question that is open now is sent. */
+async function paperOf(t) {
+  const now = t.one_way ? t.layout.slice(t.place, t.place + 1) : t.layout;
+  const qs = await many(
+    `select q.id, q.text, q.kind, q.options, aq.marks, an.chosen, an.reply, an.flagged, an.seconds from answers an join questions q on q.id=an.question_id
+     join assessment_questions aq on aq.question_id=q.id and aq.assessment_id=$2 where an.attempt_id=$1 and q.id = any($3::int[])`, [t.id, t.assessment_id, now.map((x) => x.q)]);
+  const by = new Map(qs.map((q) => [q.id, q]));
+  return now.map(({ q, o }) => { const { options, ...x } = by.get(q); return { ...x, options: o.map((k) => ({ key: k, text: options[k] })) }; });
+}
+/** One question further, when there is no way back. `from` is the question the page shows, so a double click moves on only once. */
+r.post('/attempts/:id/next', student, async (req, res) => {
+  const { from } = check(z.object({ from: z.number().int().min(0) }), req.body);
+  const t = await attemptFor(req.user, req.params.id);
+  if (!t.one_way) fail(409, 'In this assessment you can move freely.');
+  await one('update attempts set place=place+1 where id=$1 and place=$2 and place < jsonb_array_length(layout) - 1 and submitted_at is null and deadline_at > now() returning id', [t.id, from]);
+  const now = await attemptFor(req.user, req.params.id);
+  if (now.submitted_at || now.expired) fail(409, 'Time is up or this paper is already submitted.');
+  res.json({ place: now.place, questions: await paperOf(now) });
+});
+const AnswerIn = z.object({ chosen: z.number().int().nullable().default(null), reply: z.union([z.number(), z.array(z.number().int()).max(6)]).nullable().default(null) });
 r.put('/attempts/:id/answers/:qid', student, async (req, res) => {
-  const b = check(z.object({ chosen: z.number().int().min(0).max(3).nullable(), flagged: z.boolean() }), req.body);
+  const b = check(AnswerIn.extend({ flagged: z.boolean(), seconds: z.number().int().min(0).max(36_000).default(0) }), req.body), qid = id(req.params.qid);
   // Ownership, deadline and "not yet submitted" are all checked inside one statement,
   // and FOR UPDATE makes a save wait for a submission in progress.
   const ok = await tx(async (c) => {
-    const t = await one('select t.id, t.assessment_id, a.course_id from attempts t join assessments a on a.id=t.assessment_id where t.id=$1 and t.student_id=$2 and t.submitted_at is null and t.deadline_at > now() for update of t', [id(req.params.id), req.user.id], c);
-    return t && one('update answers set chosen=$3, flagged=$4 where attempt_id=$1 and question_id=$2 returning question_id', [t.id, id(req.params.qid), b.chosen, b.flagged], c) && t;
+    const t = await one('select t.id, t.assessment_id, a.course_id, a.one_way, t.layout->t.place as open from attempts t join assessments a on a.id=t.assessment_id where t.id=$1 and t.student_id=$2 and t.submitted_at is null and t.deadline_at > now() for update of t', [id(req.params.id), req.user.id], c);
+    if (!t) return null;
+    if (t.one_way && t.open.q !== qid) fail(422, 'You have moved on from this question.');
+    const q = await one('select q.kind, q.options from answers an join questions q on q.id=an.question_id where an.attempt_id=$1 and an.question_id=$2', [t.id, qid], c) ?? fail(404, 'Question not found');
+    const x = readReply(q, b) ?? fail(400, 'This is not an answer to this question.');
+    await c.query('update answers set chosen=$3, reply=$4, flagged=$5, seconds=greatest(seconds, $6) where attempt_id=$1 and question_id=$2', [t.id, qid, x.chosen, x.reply === null ? null : JSON.stringify(x.reply), b.flagged, b.seconds]);
+    return t;
   });
   if (!ok) fail(409, 'Time is up or this paper is already submitted, so the answer was not saved.');
   progress(ok.assessment_id, ok.course_id);
@@ -154,9 +188,12 @@ r.post('/attempts/:id/events', student, async (req, res) => {
 });
 r.post('/attempts/:id/submit', student, async (req, res) => {
   const t = await attemptFor(req.user, req.params.id);
+  const { seconds } = check(z.object({ seconds: z.record(z.string().regex(/^\d+$/), z.number().int().min(0).max(36_000)).default({}) }), req.body ?? {}); // how long each question was open
+  if (!t.submitted_at && Object.keys(seconds).length) await many('update answers a set seconds=greatest(a.seconds, x.n) from (select * from unnest($2::int[], $3::int[]) as y(q, n)) x where a.attempt_id=$1 and a.question_id=x.q returning a.question_id', [t.id, Object.keys(seconds).map(Number), Object.values(seconds)]);
   if (!(await finalize(t.id, { auto: t.expired }))) fail(409, 'This assessment was already submitted. Your first submission stands.');
   await log(req.user.id, 'attempt.submit', `${t.code}: ${t.title}`);
-  publish('paper', { course: t.course_id, batches: await batchOfStudent(t.course_id, req.user.id), to: 'staff', title: req.user.name, text: `handed in ${t.title}` });
+  const seen = (await checkPapers([t.assessment_id])).get(t.id), odd = seen?.level === 2;
+  publish('paper', { course: t.course_id, batches: await batchOfStudent(t.course_id, req.user.id), to: 'staff', title: req.user.name, text: odd ? `handed in ${t.title}. Look closely: ${seen.signs[0].toLowerCase()}` : `handed in ${t.title}`, ...(odd && { url: `/assessments/${t.assessment_id}?tab=check` }) });
   res.json({ ok: true });
 });
 r.get('/attempts/:id/result', student, async (req, res) => {
@@ -173,7 +210,7 @@ r.get('/attempts/:id/result', student, async (req, res) => {
 });
 export async function resultDetail(t) {
   const qs = await many(
-    `select q.id, q.text, q.options, q.correct, q.explanation, tp.id as topic_id, tp.name as topic, aq.marks, an.chosen, an.is_correct, an.marks_awarded
+    `select q.id, q.text, q.kind, q.options, q.correct, q.key, q.explanation, tp.id as topic_id, tp.name as topic, aq.marks, an.chosen, an.reply, an.seconds, an.is_correct, an.marks_awarded
      from answers an join questions q on q.id=an.question_id join topics tp on tp.id=q.topic_id
      join assessment_questions aq on aq.question_id=q.id and aq.assessment_id=$2 where an.attempt_id=$1`, [t.id, t.assessment_id]);
   const by = new Map(qs.map((q) => [q.id, q]));
@@ -196,19 +233,23 @@ async function ownTopic(user, topicId) {
 r.get('/practice/:topicId', student, async (req, res) => {
   const t = await ownTopic(req.user, req.params.topicId);
   const questions = await many(
-    `select q.id, q.text, q.options, q.difficulty,
+    `select q.id, q.text, q.kind, q.options, q.difficulty,
        (select p.is_correct from practice_answers p where p.question_id=q.id and p.student_id=$2 order by p.id desc limit 1) as last_result
      from questions q where q.topic_id=$1 and q.status='approved' and q.pool='practice'
      order by (select max(p.id) from practice_answers p where p.question_id=q.id and p.student_id=$2) nulls first, q.id limit 10`, [t.id, req.user.id]);
   res.json({ topic: t, questions });
 });
 r.post('/practice/questions/:id', student, async (req, res) => {
-  const { chosen } = check(z.object({ chosen: z.number().int().min(0).max(3) }), req.body);
+  const b = check(AnswerIn, req.body);
   const q = await one("select * from questions where id=$1 and status='approved' and pool='practice'", [id(req.params.id)]);
   if (!q) fail(404, 'Question not found');
   await courseFor(req.user, q.course_id);
-  await one('insert into practice_answers (student_id, question_id, chosen, is_correct) values ($1,$2,$3,$4) returning id', [req.user.id, q.id, chosen, chosen === q.correct]);
-  res.json({ correct: q.correct, explanation: q.explanation });
+  const x = readReply(q, b);
+  if (!x || (x.chosen === null && x.reply === null)) fail(400, 'Answer the question first.');
+  const reply = x.reply === null ? null : JSON.stringify(x.reply);
+  const { right } = await one('select is_right($1,$2,$3,$4,$5) as right', [q.kind, q.correct, q.key && JSON.stringify(q.key), x.chosen, reply]);
+  await one('insert into practice_answers (student_id, question_id, chosen, reply, is_correct) values ($1,$2,$3,$4,$5) returning id', [req.user.id, q.id, x.chosen, reply, right]);
+  res.json({ right, correct: q.correct, key: q.key, explanation: q.explanation });
 });
 r.post('/topics/:id/plan', student, async (req, res) => {
   const t = await ownTopic(req.user, req.params.id);
@@ -218,9 +259,9 @@ r.post('/topics/:id/plan', student, async (req, res) => {
   if (used.n >= 10) fail(429, 'You can ask for 10 study plans a day. Try again tomorrow.');
   await log(req.user.id, 'ai.plan', `${t.code}: ${t.name}`);
   const missed = (await many(
-    `select q.text, q.options, q.correct from answers an join attempts at on at.id=an.attempt_id join assessment_state s on s.id=at.assessment_id
+    `select q.text, q.kind, q.options, q.correct, q.key from answers an join attempts at on at.id=an.attempt_id join assessment_state s on s.id=at.assessment_id
      join questions q on q.id=an.question_id where at.student_id=$1 and s.released and q.topic_id=$2 and not an.is_correct order by at.submitted_at desc limit 6`, [req.user.id, t.id]))
-    .map((q) => ({ text: q.text, answer: q.options[q.correct] }));
+    .map((q) => ({ text: q.text, answer: answerText(q) }));
   const materials = await many('select title from materials where topic_id=$1', [t.id]);
   const plan = await writeStudyPlan({ course: t.course, topic: t.name, pct: m.pct, missed, materials });
   res.json(await one(
@@ -231,7 +272,7 @@ r.post('/topics/:id/plan', student, async (req, res) => {
 const GAPS = [0, 1, 3, 7, 14, 30]; // days until the next look, by number of right answers in a row
 export async function reviewQueue(studentId) {
   const rows = await many(
-    `select q.id, q.text, q.options, q.difficulty, t.name as topic, c.code,
+    `select q.id, q.text, q.kind, q.options, q.difficulty, t.name as topic, c.code,
        (select json_agg(p.is_correct order by p.id desc) from practice_answers p where p.question_id=q.id and p.student_id=$1) as history,
        (select max(p.created_at) from practice_answers p where p.question_id=q.id and p.student_id=$1) as last_seen
      from questions q join topics t on t.id=q.topic_id join courses c on c.id=q.course_id join enrollments e on e.course_id=c.id and e.student_id=$1

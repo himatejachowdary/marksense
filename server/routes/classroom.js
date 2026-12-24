@@ -5,6 +5,7 @@ import { allow } from '../auth.js';
 import { BatchIds, check, courseFor, fail, id, targets, text } from '../http.js';
 import { progress, publish } from '../live.js';
 import { generateTasks } from '../ai.js';
+import { lookForCopies, matchesFor, sideBySide } from '../alike.js';
 import { readUpload, upload } from '../upload.js';
 import { AiIn, aiSource, topicIn } from './questions.js';
 
@@ -136,6 +137,7 @@ r.get('/assignments/:id', async (req, res) => {
   if (req.user.role === 'student') out.mine = await one(`select ${cols} from submissions s where s.assignment_id=$1 and s.student_id=$3`, [row.id, row.due_at, req.user.id]) ?? null;
   else out.students = await many(`select u.id as student_id, u.name, u.roll_no, ${cols} from users u left join submissions s on s.student_id=u.id and s.assignment_id=$1
     where sees_seat($5, $3, u.id) and u.role='student' and (s.id is not null or exists (select 1 from enrollments e where e.student_id=u.id and e.course_id=$3 and ($4::int is null or e.batch_id=$4::int))) order by u.roll_no`, [row.id, row.due_at, row.course_id, row.batch_id, req.user.id]);
+  if (req.user.role !== 'student') out.matches = await matchesFor(req.user.id, { assignment: row.id });
   res.json(out);
 });
 r.patch('/assignments/:id', staff, async (req, res) => {
@@ -171,13 +173,26 @@ r.post('/assignments/:id/submit', student, upload.single('file'), async (req, re
   if (Date.now() > +row.due_at && !row.allow_late) fail(409, 'The due date has passed, and late work is not accepted here.');
   const f = req.file ? await readUpload(req.file) : null;
   // A new version replaces the old one until the work is marked.
-  const s = await one(`insert into submissions (assignment_id, student_id, body, link, file_name, mime, file_data, answers) values ($1,$2,$3,$4,$5,$6,$7,$8)
-    on conflict (assignment_id, student_id) do update set body=excluded.body, link=excluded.link, file_name=excluded.file_name, mime=excluded.mime, file_data=excluded.file_data, answers=excluded.answers, submitted_at=now() where submissions.marked_at is null returning id, submitted_at`,
-  [row.id, req.user.id, b.body, b.link || null, f?.name ?? null, f?.mime ?? null, f ? req.file.buffer : null, JSON.stringify(answers)]);
+  const s = await one(`insert into submissions (assignment_id, student_id, body, link, file_name, mime, file_data, answers, file_text) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    on conflict (assignment_id, student_id) do update set body=excluded.body, link=excluded.link, file_name=excluded.file_name, mime=excluded.mime, file_data=excluded.file_data, answers=excluded.answers, file_text=excluded.file_text, submitted_at=now() where submissions.marked_at is null returning id, submitted_at`,
+  [row.id, req.user.id, b.body, b.link || null, f?.name ?? null, f?.mime ?? null, f ? req.file.buffer : null, JSON.stringify(answers), f?.body.slice(0, 100_000) ?? '']);
   if (!s) fail(409, 'This work was marked already, so it cannot be changed.');
   await log(req.user.id, 'work.submit', `${course.code}: ${row.title}`);
   progress(`work${row.id}`, row.course_id);
+  await lookForCopies(s.id).catch((e) => console.error('comparing work failed:', e.message)); // the hand-in itself counts either way
   res.status(201).json(s);
+});
+/** Two students with the same work: both texts side by side, and what a person decided about them. */
+async function matchFor(req) {
+  return (await matchesFor(req.user.id)).find((m) => m.id === id(req.params.id)) ?? fail(404, 'Not found');
+}
+r.get('/work-matches/:id', staff, async (req, res) => res.json(await sideBySide(await matchFor(req))));
+r.post('/work-matches/:id/decide', staff, async (req, res) => {
+  const m = await matchFor(req), { decision, note } = check(z.object({ decision: z.enum(['fine', 'copied', 'none']), note: z.string().trim().max(500).default('') }), req.body);
+  const said = decision === 'none' ? null : decision;
+  await one('update work_matches set decision=$2, note=$3, decided_by=$4, decided_at=case when $2::text is null then null else now() end where id=$1 returning id', [m.id, said, said && (note || null), said && req.user.id]);
+  await log(req.user.id, `work.match.${decision}`, `${m.a.name} and ${m.b.name}, ${m.title}`);
+  res.json({ ok: true });
 });
 async function submissionFor(req, write) {
   const s = await one('select s.*, a.course_id, a.title, a.max_marks, a.questions from submissions s join assignments a on a.id=s.assignment_id where s.id=$1', [id(req.params.id)]);

@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
-import { COURSES, PENDING } from './seed-content.js';
+import { COURSES, HANDED, MORE, PENDING } from './seed-content.js';
+import { compareTexts } from './likeness.js';
 
 export const DEMO_PASSWORD = 'Marksense#2026'; // public on purpose: these accounts exist for evaluators
 const at_ = (n) => `${n}@marksense.test`;
@@ -53,7 +54,8 @@ const inserter = (c) => async (table, cols, rows) => {
   const def = cols.map((k) => `"${k}" ${types.find((x) => x.n === k).t}`).join(', ');
   const list = cols.map((k) => `"${k}"`).join(', ');
   const data = rows.map((r) => Object.fromEntries(cols.map((k, i) => [k, r[i]])));
-  return (await c.query(`insert into ${table} (${list}) select ${list} from jsonb_to_recordset($1::jsonb) as x(${def}) returning *`, [JSON.stringify(data)])).rows;
+  const from = cols.map((k) => (types.find((x) => x.n === k).t === 'jsonb' ? `nullif("${k}", 'null'::jsonb)` : `"${k}"`)).join(', '); // an empty jsonb column stays empty
+  return (await c.query(`insert into ${table} (${list}) select ${from} from jsonb_to_recordset($1::jsonb) as x(${def}) returning *`, [JSON.stringify(data)])).rows;
 };
 
 /**
@@ -101,6 +103,8 @@ export async function seedDemo(c) {
       return { ti, qi, row: [course.id, topics[ti].id, text, order.map((k) => options[k]), order.indexOf(0), explanation, difficulty, qi >= 5 ? 'practice' : 'exam', teacher.id] };
     }));
     const saved = await insert('questions', ['course_id', 'topic_id', 'text', 'options', 'correct', 'explanation', 'difficulty', 'pool', 'created_by'], flat.map((f) => f.row));
+    const more = await insert('questions', ['course_id', 'topic_id', 'kind', 'text', 'options', 'correct', 'key', 'explanation', 'difficulty', 'pool', 'created_by'], MORE[src.code].map(([t, kind, text, options, right, why, level], i, all) =>
+      [course.id, topics.find((x) => x.name === t).id, kind, text, options, kind === 'single' ? right : null, kind === 'single' ? null : right, why, level, i === all.length - 1 ? 'practice' : 'exam', teacher.id]));
     const byText = new Map(saved.map((q) => [q.text, q]));
     const pick = (...qis) => flat.filter((f) => qis.includes(f.qi)).sort((a, b) => a.qi - b.qi).map((f) => byText.get(f.row[2]));
 
@@ -109,12 +113,13 @@ export async function seedDemo(c) {
       { title: `${src.title}: Unit Test 1`, qs: pick(0, 1), opens: -40 + ci % 3, closes: -38 + ci % 3, released: at(-37 + ci % 3), dur: 15, skill: 0 },
       { title: `${src.title}: Unit Test 2`, qs: pick(2, 3), opens: -12 + ci % 3, closes: -9 + ci % 3, released: secondReleased ? at(-8 + ci % 3) : null, dur: 15, skill: 0.1 },
       { title: `${src.title}: Revision Test`, qs: pick(4), opens: -1, closes: 120, released: null, dur: 10, open: true, tries: src.code === 'CS302' ? 3 : 1 },
-      { title: `${src.title}: Mid-term`, qs: pick(1, 4), opens: 4 + (ci % 3) * 2, closes: 34 + (ci % 3) * 2, released: null, dur: 25, open: true, guard: true },
+      { title: `${src.title}: Mid-term`, qs: pick(1, 4), opens: 4 + (ci % 3) * 2, closes: 34 + (ci % 3) * 2, released: null, dur: 25, open: true, guard: true, code: 'HALL24' },
+      { title: `${src.title}: Lab Quiz`, qs: more.filter((q) => q.pool === 'exam'), opens: -0.5, closes: 119, released: null, dur: 20, open: true, lab: true },
     ];
     for (const g of groups) for (const p of plan) {
       const own = class_.filter((s) => g.batches.includes(batchOf(s)));
-      const [a] = await insert('assessments', ['course_id', 'title', 'instructions', 'duration_min', 'pass_pct', 'negative_pct', 'opens_at', 'closes_at', 'status', 'release_mode', 'released_at', 'shuffle', 'max_attempts', 'guard'],
-        [[course.id, p.title, 'Each question has one right answer. Your answers are saved as you go.', p.dur, 40, p.open ? 25 : 0, at(p.opens), at(p.closes), 'published', 'manual', p.released, true, p.tries ?? 1, Boolean(p.guard)]]);
+      const [a] = await insert('assessments', ['course_id', 'title', 'instructions', 'duration_min', 'pass_pct', 'negative_pct', 'opens_at', 'closes_at', 'status', 'release_mode', 'released_at', 'shuffle', 'max_attempts', 'guard', 'entry_code', 'calculator', 'partial'],
+        [[course.id, p.title, p.lab ? 'Some questions have several right answers, others ask for a number. You may use the calculator on the page.' : 'Each question has one right answer. Your answers are saved as you go.', p.dur, 40, p.open && !p.lab ? 25 : 0, at(p.opens), at(p.closes), 'published', 'manual', p.released, true, p.tries ?? 1, Boolean(p.guard), p.code ?? null, Boolean(p.lab), Boolean(p.lab)]]);
       await insert('assessment_questions', ['assessment_id', 'question_id', 'position', 'marks'], p.qs.map((q, i) => [a.id, q.id, i + 1, q.difficulty === 'hard' ? 2 : 1]));
       await insert('assessment_batches', ['assessment_id', 'batch_id'], g.batches.map((x) => [a.id, x.id]));
       if (p.open) continue; // left untouched so every demo student can sit it
@@ -124,6 +129,12 @@ export async function seedDemo(c) {
         const start = at(p.opens + rand() * (p.closes - p.opens - 0.2));
         return [a.id, s.id, p.qs.map((q) => ({ q: q.id, o: [0, 1, 2, 3] })), start, new Date(+start + p.dur * 60_000), new Date(+start + (5 + rand() * 9) * 60_000), rand() < 0.2 ? Math.ceil(rand() * 4) : 0];
       }));
+      // One paper has unusual signs, so the second look at papers can be tried.
+      if (ci === 0 && p === plan[1] && g === groups[0]) {
+        const odd = attempts[3], t0 = +new Date(odd.started_at);
+        await insert('attempt_events', ['attempt_id', 'kind', 'seconds', 'at'], [['left', 41, 2], ['left', 28, 3], ['left', 35, 4], ['device', null, 4.5]].map(([kind, sec, min]) => [odd.id, kind, sec, new Date(t0 + min * 60_000)]));
+        await c.query('update attempts set focus_losses=3 where id=$1', [odd.id]);
+      }
       await insert('answers', ['attempt_id', 'question_id', 'chosen'], attempts.flatMap((t) => {
         const si = students.findIndex((s) => s.id === t.student_id);
         return p.qs.map((q) => {
@@ -221,8 +232,12 @@ async function seedClassroom({ insert, course: k, ci, topics, batches, class_ })
       [k.id, b.id, topics[0].id, ...first, 20, slot(-10 + (ci % 3), 23), b.instructor_id, slot(-20, 9)],
       [k.id, b.id, topics[1].id, ...second, 10, slot(5 + (ci % 3), 23), b.instructor_id, slot(-3, 9)]]);
     const handed = (a, list, marked) => list.map((p, i) => { const at = new Date(+new Date(a.due_at) - (rand() * 5 - (i % 6 === 5 ? 6 : 0)) * DAY); const m = Math.round(a.max_marks * (0.45 + rand() * 0.5)); return [a.id, p.id, 'Solution written for the demonstration.', at > now ? new Date(now - rand() * DAY) : at, marked ? m : null, marked ? (m >= a.max_marks * 0.75 ? 'Clear and complete.' : 'The idea is right. Explain the last step in more detail.') : '', marked ? b.instructor_id : null, marked ? new Date(Math.min(now - HOUR, +at + 2 * DAY)) : null]; });
-    await insert('submissions', ['assignment_id', 'student_id', 'body', 'submitted_at', 'marks', 'feedback', 'marked_by', 'marked_at'],
-      [...handed(work[0], people.filter((_, i) => i % 5 !== 4), true), ...handed(work[1], people.filter((p, i) => i % 3 === 1 && !demo(p)), false)]);
+    const waiting = handed(work[1], people.filter((p, i) => i % 3 === 1 && !demo(p)), false), texts = HANDED[k.from], pair = bi === 0 && ci % 4 === 0 && waiting.length > 1, bits = texts.join(' ').split(/(?<=\.) /);
+    // In a few courses one pair handed in the same text, so the comparison has something to show. The others wrote short answers.
+    waiting.forEach((s, i) => { s[2] = !pair ? bits[(i + bi * 3) % bits.length] : i === 0 ? texts[0] : i === waiting.length - 1 ? `Here is my solution. ${texts[0].replace('I ', 'We ')}` : texts[1]; });
+    const sent = await insert('submissions', ['assignment_id', 'student_id', 'body', 'submitted_at', 'marks', 'feedback', 'marked_by', 'marked_at'],
+      [...handed(work[0], people.filter((_, i) => i % 5 !== 4), true), ...waiting]);
+    if (pair) { const [x, y] = [sent.at(-waiting.length), sent.at(-1)]; await insert('work_matches', ['a', 'b', 'pct', 'why', 'found_at'], [[Math.min(x.id, y.id), Math.max(x.id, y.id), compareTexts(x.body, y.body, second.join(' ')), 'text', new Date(Math.max(+x.submitted_at, +y.submitted_at))]]); }
     const [poll] = await insert('polls', ['course_id', 'batch_id', 'question', 'options', 'closes_at', 'created_by', 'created_at'], [[k.id, b.id, 'Which topic should we go over once more before the mid-term?', topics.map((t) => t.name), slot(30, 18), b.instructor_id, slot(-2, 11)]]);
     await insert('poll_votes', ['poll_id', 'student_id', 'choice'], people.filter((p, i) => i % 4 !== 3 && !demo(p)).map((p) => [poll.id, p.id, Math.floor(rand() ** 1.6 * topics.length)]));
   }
@@ -271,7 +286,7 @@ export async function removeDemo(c) {
   await run(`delete from questions where course_id in ${C}`);
   await run(`delete from courses where id in ${C}`);
   // The sample part of the courses that stay. Sample assessments and notes are known by their titles.
-  const papers = "(select id from assessments a where exists (select 1 from used_courses u where u.id = a.course_id and a.title in (u.title || ': Unit Test 1', u.title || ': Unit Test 2', u.title || ': Revision Test', u.title || ': Mid-term')))";
+  const papers = "(select id from assessments a where exists (select 1 from used_courses u where u.id = a.course_id and a.title in (u.title || ': Unit Test 1', u.title || ': Unit Test 2', u.title || ': Revision Test', u.title || ': Mid-term', u.title || ': Lab Quiz')))";
   await run(`delete from attempts where assessment_id in ${papers}`);
   await run(`delete from assessments where id in ${papers}`);
   for (const t of ['assignments', 'polls', 'class_sessions']) await run(`delete from ${t} where course_id in ${U} and created_by in ${P}`);

@@ -3,7 +3,7 @@ import { useLoad } from '../api.js';
 import { Logo } from '../session.jsx';
 import { Title } from '../ui.jsx';
 
-const UPDATED = '23 December 2026';
+const UPDATED = '24 December 2026';
 const Contact = () => { const { data } = useLoad('/auth/config'); return data?.contact ? <a href={`mailto:${data.contact}`}>{data.contact}</a> : <>your college admin</>; };
 const PAGES = {
   privacy: ['Privacy notice', () => <>
@@ -14,7 +14,7 @@ const PAGES = {
       <tr><td>Roll number and enrolled courses, added by an admin</td><td>To show you the right courses</td></tr>
       <tr><td>Test answers, times and scores</td><td>To mark tests, and to show your progress to you and your instructors</td></tr>
       <tr><td>During a test: leaving the page or full screen and for how long, copying, pasting and printing (not what you copied), and whether the paper was opened in a second browser</td><td>To keep tests fair. Your instructor sees it and decides; nothing happens automatically. We do not use your camera, microphone or screen</td></tr>
-      <tr><td>Answers of a class compared with each other</td><td>To notice papers with many identical mistakes. Only staff see this</td></tr>
+      <tr><td>Answers of a class compared with each other, in tests and in written work, files and links included</td><td>To notice papers with many identical mistakes, and work that was handed in twice. Only staff see this, and a person decides what it means</td></tr>
       <tr><td>Sign-ins: time, browser and system, right or wrong</td><td>To show you where you are signed in and to stop guessing. Deleted after 90 days</td></tr>
       <tr><td>Attendance in your classes, and the written work you hand in with their marks and feedback</td><td>For your record. Your instructors and admins see them, other students do not</td></tr>
       <tr><td>Your vote in a course poll</td><td>To count it. Staff see totals only, never who chose what</td></tr>
@@ -45,7 +45,7 @@ const PAGES = {
   cookies: ['Cookies', () => <>
     <p>Marksense keeps one thing on your device to know that you are signed in: a cookie, or an entry in the browser’s storage where the website and the server have different addresses. Google reCAPTCHA, where it is switched on, sets a cookie of its own to stop automated sign-ins. There are no advertising, analytics or social media cookies, so there is nothing to accept or reject.</p>
     <table><thead><tr><th>Name</th><th>Purpose</th><th>Lasts</th></tr></thead><tbody><tr><td>marksense_session</td><td>Keeps you signed in. Scripts cannot read it.</td><td>12 hours, or 30 days with “Remember me”</td></tr></tbody></table>
-    <h2>Kept in your browser</h2><p>While you are signed in: your name and role, and a copy of the start pages you saw last (courses, dates and averages), so that they open at once. It is deleted when you sign out, and is not used after a week. On a shared computer, always sign out.</p><p>Your choice of colours and text size, a random mark that tells a second browser apart during a test, and your answers to the sample test on the front page. Only the random mark is sent to us, when you open a test.</p>
+    <h2>Kept in your browser</h2><p>While you are signed in: your name and role, and a copy of the first page behind each menu entry (courses, dates, averages, your account details and, for admins, the list of people and the activity log), so that they open at once. It is deleted when you sign out. It is not used after a week, and the lists of people not after a day. Answers, papers and marks of students are never kept this way. On a shared computer, always sign out.</p><p>Your choice of colours and text size, a random mark that tells a second browser apart during a test, and your answers to the sample test on the front page. Only the random mark is sent to us, when you open a test.</p>
     <h2>Services from others</h2><p>Fonts and icons come from our own server. Your browser also contacts Google Firebase for live updates and, on the sign-in pages, Google reCAPTCHA. The page behind the link in a password email belongs to Google Firebase, which has its own cookie rules.</p></>],
 };
 function LegalLinks() { return <nav className="legal-links" aria-label="Policies"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms and refunds</Link><Link to="/cookies">Cookies</Link></nav>; }

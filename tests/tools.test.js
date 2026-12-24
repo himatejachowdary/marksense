@@ -51,7 +51,7 @@ test('question bank: export, then import new rows, all or nothing', async () => 
   assert.equal(again.added, 0); assert.match(again.problems[0].message, /already in the bank/);
   const head = 'topic,question,a,b,c,d,answer,explanation,difficulty,use\n';
   const bad = (await teacher.post(`/courses/${course.id}/questions/import`, { text: `${head}Indexing,"What, exactly?",a,b,c,d,E,,easy,` })).data;
-  assert.match(bad.problems[0].message, /A, B, C or D/);
+  assert.match(bad.problems[0].message, /not one of the options/);
   const good = (await teacher.post(`/courses/${course.id}/questions/import`, { text: `${head}Indexing,"What, exactly?",one,two,three,four,B,,easy,practice` })).data;
   assert.equal(good.added, 1);
   assert.equal((await t.one("select correct, pool from questions where text='What, exactly?'")).correct, 1);

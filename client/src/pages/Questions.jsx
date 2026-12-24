@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { LETTERS, api, post, useDebounced, useLoad } from '../api.js';
+import { api, post, useDebounced, useLoad } from '../api.js';
+import { Key, Rich, rightText } from '../answer.jsx';
 import { ConfirmButton, Empty, Load, useAction } from '../ui.jsx';
 import { GenerateQuestions, LEVELS, PasteQuestions, QuestionEditor, Source } from '../questions.jsx';
 
@@ -31,7 +32,7 @@ function Reported({ course }) {
   const s = useLoad(`/courses/${course.id}/question-reports`);
   const [run, busy] = useAction();
   if (!s.data?.length) return null;
-  return <section className="reported"><h2>Reported by students</h2><ul className="list">{s.data.map((r) => <li key={r.id}><div className="grow"><b>{r.text}</b><small>Marked right: {r.options[r.correct]}</small><p>{r.name}: “{r.note}”</p></div><button className="btn small" disabled={busy} onClick={() => run(() => post(`/question-reports/${r.id}/resolve`), 'Marked as dealt with').then(s.reload)}>Dealt with</button></li>)}</ul></section>;
+  return <section className="reported"><h2>Reported by students</h2><ul className="list">{s.data.map((r) => <li key={r.id}><div className="grow"><b>{r.text}</b><small>Marked right: {rightText(r)}</small><p>{r.name}: “{r.note}”</p></div><button className="btn small" disabled={busy} onClick={() => run(() => post(`/question-reports/${r.id}/resolve`), 'Marked as dealt with').then(s.reload)}>Dealt with</button></li>)}</ul></section>;
 }
 
 function Question({ q, onEdit, reload }) {
@@ -39,9 +40,9 @@ function Question({ q, onEdit, reload }) {
   const review = (decision) => run(() => post(`/questions/${q.id}/review`, { decision }), decision === 'approved' ? 'Approved. It can be used now.' : 'Rejected').then(reload);
   return <li className={q.status}>
     <div className="qmeta"><span className={`tag ${q.status}`}>{{ pending: 'Waiting for review', approved: 'Approved', rejected: 'Rejected' }[q.status]}</span><span>{q.topic}</span><span>{q.difficulty}</span><span>{q.pool === 'practice' ? 'Practice' : 'Assessments'}</span>{q.source === 'ai' && <span>Drafted by {q.generator}</span>}</div>
-    <p className="q"><b>{q.text}</b></p>
-    <ol className="opts">{q.options.map((o, i) => <li key={i} className={i === q.correct ? 'right' : ''}><span className={`bubble ${i === q.correct ? 'on' : ''}`}>{LETTERS[i]}</span>{o}{i === q.correct && <span className="sr"> (correct)</span>}</li>)}</ol>
-    {q.explanation && <p className="explain">{q.explanation}</p>}
+    <p className="q"><b><Rich text={q.text} /></b></p>
+    <Key q={q} />
+    {q.explanation && <p className="explain"><Rich text={q.explanation} /></p>}
     <Source q={q} />
     <div className="actions">
       {q.status !== 'approved' && <button className="btn primary small" disabled={busy} onClick={() => review('approved')}>Approve</button>}

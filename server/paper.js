@@ -11,8 +11,10 @@
  */
 const START = /^(?:q(?:uestion)?\s*\.?\s*)?(\d{1,3})\s*[.):](?:\s+|(?=\D))(\S.*)$/i;
 const BARE = /^q(?:uestion)?\s*[.):]\s*(\S.*)$/i;
-const OPTION = /^(\*\s*)?[([]?([a-d])[)\].:]\s*(\S.*)$/i;
-const ANSWER = /^(?:the\s+)?(?:correct\s+)?(?:ans(?:wer)?|option|key|correct)(?:\s+is\s+|\s*[:.=\-–]+\s*|\s+(?=[([]?[a-d][)\].]?$))[([]?([a-d])(?:[)\].,:\s–-].*)?$/i;
+const OPTION = /^(\*\s*)?[([]?([a-f])[)\].:]\s*(\S.*)$/i;
+const ANSWER = /^(?:the\s+)?(?:correct\s+)?(?:ans(?:wer)?|option|key|correct)(?:\s+is\s+|\s*[:.=\-–]+\s*|\s+(?=[([]?[a-d][)\].]?$))[([]?([a-f])(?:[)\].,:\s–-].*)?$/i;
+const SEVERAL = /^(?:correct\s+)?(?:ans(?:wer)?s?|options?|key)\s*[:=\-–]\s*([([]?[a-f][)\]]?(?:\s*(?:,|&|and)\s*[([]?[a-f][)\]]?)+)\s*\.?$/i; // Answers: A, C
+const NUMBER = /^(?:correct\s+)?ans(?:wer)?\s*[:=]\s*(-?\d+(?:\.\d+)?(?:\s*(?:±|\+\/?-)\s*\d+(?:\.\d+)?)?)\s*$/i; // no options: Answer: 3.5 ± 0.1
 const KEY = /^ans(?:wer)?s?(?:\s+key)?\s*[:\-–]?\s*((?:\d{1,3}\s*[-–.):]?\s*[([]?[a-d][)\]]?[\s,;]*)+)$/i;
 const WHY = /^(?:explanation|explain|reason|solution|why)\s*[:.\-–]\s*(.*)$/i;
 const TOPIC = /^(?:topic|unit|chapter)\s*[:\-–]\s*(\S.*)$/i;
@@ -22,7 +24,7 @@ const LEVEL = /^(?:level|difficulty)\s*[:\-–]\s*(easy|medium|hard)\s*$/i;
 function options(line) {
   const cuts = [];
   let from = 0;
-  for (const letter of 'abcd') {
+  for (const letter of 'abcdef') {
     const m = new RegExp(`(^|\\s)(\\*\\s*)?[(\\[]?${letter}[)\\].:]\\s*(?=\\S)`, 'i').exec(line.slice(from));
     if (!m) break;
     cuts.push(from + m.index + m[1].length); from += m.index + m[0].length;
@@ -33,31 +35,34 @@ function options(line) {
 export function parsePaper(text) {
   const out = [], byNumber = new Map();
   let q = null, topic = '', level = '', part = null, gap = false;
-  const begin = (line, n, words) => { q = { line, n, text: words, options: [], correct: -1, explanation: '', topic, difficulty: level }; out.push(q); if (n) byNumber.set(n, q); part = 'text'; };
+  const begin = (line, n, words) => { q = { line, n, text: words, options: [], answer: '', explanation: '', topic, difficulty: level }; out.push(q); if (n) byNumber.set(n, q); part = 'text'; };
   text.replace(/^\uFEFF/, '').split(/\r?\n/).forEach((raw, i) => {
-    const row = raw.replace(/[\u00a0\t]+/g, ' ').trim();
+    // Long gaps and endless lines are cut short: the patterns above would need minutes for them.
+    const row = raw.slice(0, 20_000).replace(/[\u00a0\t]+/g, ' ').replace(/\s{9,}/g, ' '.repeat(8)).trim();
     if (!row) { gap = true; return; }
     const fresh = gap; gap = false;
     const m = (re) => row.match(re);
     let x;
-    if ((x = m(KEY))) { for (const [, n, l] of x[1].matchAll(/(\d{1,3})\s*[-–.):]?\s*[([]?([a-d])/gi)) { const hit = byNumber.get(Number(n)); if (hit) hit.correct = 'abcd'.indexOf(l.toLowerCase()); } part = null; return; }
-    if ((x = m(LEVEL))) { level = x[1].toLowerCase(); if (q && !(fresh && q.options.length)) q.difficulty = level; gap = true; return; }
-    if ((x = m(TOPIC)) && (!q || q.options.length)) { topic = x[1].trim(); if (q && !fresh) q.topic = topic; gap = true; return; }
-    if (q?.options.length && (x = m(ANSWER))) { q.correct = 'abcd'.indexOf(x[1].toLowerCase()); part = null; return; }
-    if (q?.options.length && (x = m(WHY))) { q.explanation = x[1].trim(); part = 'explanation'; return; }
-    if (q && q.options.length < 4 && OPTION.test(row)) {
+    if ((x = m(KEY))) { for (const [, n, l] of x[1].matchAll(/(\d{1,3})\s*[-–.):]?\s*[([]?([a-d])/gi)) { const hit = byNumber.get(Number(n)); if (hit) hit.answer = l; } part = null; return; }
+    if ((x = m(LEVEL))) { level = x[1].toLowerCase(); if (q && !(fresh && (q.options.length || q.answer))) q.difficulty = level; gap = true; return; }
+    if ((x = m(TOPIC)) && (!q || q.options.length || q.answer)) { topic = x[1].trim(); if (q && !fresh) q.topic = topic; gap = true; return; }
+    if (q?.options.length && (x = m(SEVERAL))) { q.answer = x[1].replace(/[()[\]]/g, ''); part = null; return; }
+    if (q?.options.length && (x = m(ANSWER))) { q.answer = x[1]; part = null; return; }
+    if (q && !q.options.length && (x = m(NUMBER))) { q.answer = x[1]; part = null; return; }
+    if (q && (q.options.length || q.answer) && (x = m(WHY))) { q.explanation = x[1].trim(); part = 'explanation'; return; }
+    if (q && !(q.answer && !q.options.length) && q.options.length < 6 && OPTION.test(row)) {
       for (const piece of options(row)) {
         const [, star, letter, words] = piece.match(OPTION) ?? [];
-        if (!words || 'abcd'.indexOf(letter.toLowerCase()) !== q.options.length) { if (q.options.length) q.options[q.options.length - 1] += ` ${piece}`; else q.text += `\n${piece}`; continue; }
+        if (!words || 'abcdef'.indexOf(letter.toLowerCase()) !== q.options.length) { if (q.options.length) q.options[q.options.length - 1] += ` ${piece}`; else q.text += `\n${piece}`; continue; }
         const mark = /\s*(?:\*|✓|✔|\((?:correct|right|ans(?:wer)?)\))\s*$/i;
-        if (star || mark.test(words)) q.correct = q.options.length;
+        if (star || mark.test(words)) q.answer += `${q.answer && ', '}${letter}`;
         q.options.push(words.replace(mark, '').trim());
       }
       part = 'option'; return;
     }
-    if ((x = m(START)) && (!q || q.options.length || Number(x[1]) === q.n + 1)) return begin(i + 1, Number(x[1]), x[2].trim());
-    if ((x = m(BARE)) && (!q || q.options.length)) return begin(i + 1, 0, x[1].trim());
-    if (!q || (fresh && q.options.length >= 2)) return begin(i + 1, 0, row);
+    if ((x = m(START)) && (!q || q.options.length || q.answer || Number(x[1]) === q.n + 1)) return begin(i + 1, Number(x[1]), x[2].trim());
+    if ((x = m(BARE)) && (!q || q.options.length || q.answer)) return begin(i + 1, 0, x[1].trim());
+    if (!q || (fresh && (q.options.length >= 2 || q.answer))) return begin(i + 1, 0, row);
     if (part === 'option') q.options[q.options.length - 1] += ` ${row}`;
     else if (part === 'explanation') q.explanation += ` ${row}`;
     else if (part === 'text') q.text += `\n${row}`;

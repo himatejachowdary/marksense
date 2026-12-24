@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { many, one, log } from '../db.js';
 import { check, fail } from '../http.js';
+import { oddPapers } from '../integrity.js';
 
 // Things every signed-in person has: search, notifications, a calendar, and rights over their own data.
 const r = Router();
@@ -56,8 +57,17 @@ r.get('/me/notifications', async (req, res) => {
        union all select 'doubt', d.title, 'New doubt in ' || c.code, '/doubts/' || d.id, d.created_at from doubts d join courses c on c.id=d.course_id where d.accepted_reply is null and d.author_id is distinct from $1 and c.id in (${MINE}) and sees_batch($1, d.course_id, d.batch_id)
        union all select 'review', c.title, count(*) || case when count(*) = 1 then ' question reported by a student' else ' questions reported by students' end, '/courses/' || c.id || '?tab=questions', max(r.created_at) from question_reports r join questions q on q.id=r.question_id join courses c on c.id=q.course_id where r.resolved_at is null and c.id in (${MINE}) and sees_seat($1, c.id, r.student_id) group by c.id
        union all select 'person', coalesce(u.name, 'Someone') , case a.action when 'user.create' then a.detail when 'user.import' then 'imported ' || a.detail when 'assessment.release' then 'released results: ' || a.detail when 'assessment.publish' then 'published ' || a.detail else a.detail end, '/activity', a.created_at from activity a join users u on u.id=a.user_id where $2='admin' and a.user_id is distinct from $1 and a.action in ('user.create','user.import','assessment.release','assessment.publish','course.create') and sees_person($1, u.id)
+       union all select 'flag', w.title, u.name || ' and ' || v.name || ' handed in the same ' || case m.why when 'text' then 'answers, ' || m.pct || '% alike' else m.why end, '/checks?match=' || m.id, m.found_at
+         from work_matches m join submissions x on x.id=m.a join submissions y on y.id=m.b join users u on u.id=x.student_id join users v on v.id=y.student_id join assignments w on w.id=x.assignment_id
+         where m.decision is null and w.course_id in (${MINE}) and (sees_seat($1, w.course_id, u.id) or sees_seat($1, w.course_id, v.id))
        union all select 'privacy', u.name, 'Asked for their data to be deleted', '/people', u.deletion_requested_at from users u where $2='admin' and u.deletion_requested_at is not null and sees_person($1, u.id)
      ) x where at ${since} order by at desc limit 60`, p);
+  if (req.user.role !== 'student') {
+    const tests = await many(`select s.id, s.title from assessment_state s where s.status='published' and s.opens_at <= now() and s.closes_at ${since} and s.course_id in (${MINE}) and sees_test($1, s.id)`, p);
+    const odd = await oddPapers(tests.map((x) => x.id), req.user.id);
+    for (const x of tests) if (odd[x.id]) list.push({ kind: 'flag', title: x.title, text: odd[x.id].n === 1 ? '1 paper to look at closely' : `${odd[x.id].n} papers to look at closely`, to: `/assessments/${x.id}?tab=check`, at: odd[x.id].at });
+    list.sort((a, b) => b.at - a.at); list.splice(60);
+  }
   const { notified_at } = await one('select notified_at from users where id=$1', [req.user.id]);
   res.json({ unread: list.filter((n) => n.at > notified_at).length, list: list.map((n) => ({ ...n, unread: n.at > notified_at })) });
 });

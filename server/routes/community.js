@@ -4,7 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { many, one } from '../db.js';
 import { allow } from '../auth.js';
-import { check, courseFor, fail, id, text } from '../http.js';
+import { check, courseFor, fail, id, sitting, text } from '../http.js';
 import { studyDays } from '../analytics.js';
 
 // Doubts, private notes, goals and badges, certificates, and how a student compares with the class.
@@ -15,8 +15,7 @@ const student = allow('student');
 /** Nobody may read or ask here while sitting a test of the same course. */
 async function doubtsCourse(user, courseId) {
   const c = await courseFor(user, courseId);
-  if (user.role === 'student' && await one('select 1 from attempts t join assessments a on a.id=t.assessment_id where t.student_id=$1 and a.course_id=$2 and t.submitted_at is null and t.deadline_at > now()', [user.id, c.id]))
-    fail(409, 'Doubts are closed for you until you hand in the test you are sitting.');
+  if (await sitting(user, c.id)) fail(409, 'Doubts are closed for you until you hand in the test you are sitting.');
   return c;
 }
 r.get('/courses/:id/doubts', async (req, res) => {

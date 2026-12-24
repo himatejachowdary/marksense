@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot } from './helpers.js';
 import { parsePaper } from '../server/paper.js';
+import { readKey } from '../server/answers.js';
 
 let t, admin, teacher, arvind, student, course, alpha, fake, asked = [], answer = () => ({ status: 500 });
 const soon = (h) => new Date(Date.now() + h * 36e5).toISOString();
@@ -51,10 +52,13 @@ D. z
 A. x
 B. y
 Answers: 3-D, 4. A`);
-  assert.deepEqual([a.text, a.options, a.correct, a.explanation, a.topic], ['Which key identifies a row?\nChoose the best one.', ['Primary key', 'Foreign key', 'Index', 'View'], 0, 'It is unique and never empty.', 'Keys']);
-  assert.deepEqual([b.text, b.options, b.correct, b.difficulty], ['What is 1.5 NF?', ['nothing', 'a joke', 'a form that nobody uses', 'Answer a question'], 1, 'hard']);
-  assert.deepEqual([c.text, c.options[1], c.correct, c.topic], ['Which join keeps the left rows?', 'Left outer', 1, 'Joins']);
-  assert.equal(d.correct, 3); assert.equal(e.options.length, 2);
+  assert.deepEqual([a.text, a.options, a.answer, a.explanation, a.topic], ['Which key identifies a row?\nChoose the best one.', ['Primary key', 'Foreign key', 'Index', 'View'], 'A', 'It is unique and never empty.', 'Keys']);
+  assert.deepEqual([b.text, b.options, b.answer, b.difficulty], ['What is 1.5 NF?', ['nothing', 'a joke', 'a form that nobody uses', 'Answer a question'], 'b', 'hard']);
+  assert.deepEqual([c.text, c.options[1], c.answer, c.topic], ['Which join keeps the left rows?', 'Left outer', 'b', 'Joins']);
+  assert.equal(d.answer, 'D'); assert.equal(e.options.length, 2);
+  const [f, g, h] = parsePaper('1. Which are keys?\nA) Primary\nB) View\nC) Foreign\nAnswers: A and C\n\n2. How many rows?\nAnswer: 3.5 ± 0.5\nExplanation: Count them.\n\n3. True?\nA) True\nB) False\nAnswer: A');
+  assert.deepEqual([f.answer, g.answer, g.options, g.explanation, h.options.length], ['A and C', '3.5 ± 0.5', [], 'Count them.', 2]);
+  assert.deepEqual([readKey(f.answer, f.options).key, readKey(g.answer, []).key, readKey('b', ['x', 'y']).correct, readKey('E', ['x', 'y']).correct], [[0, 2], { value: 3.5, within: 0.5 }, 1, 4]);
 });
 test('a pasted paper is checked first, makes its new topics, and goes straight into a test', async () => {
   const paper = 'Topic: Views\n1. What is a view?\nA) A stored query\nB) A key\nC) An index\nD) A lock\nAnswer: A\n\n2. No answer here?\nA) a\nB) b\nC) c\nD) d';
