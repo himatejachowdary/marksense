@@ -99,7 +99,8 @@ server/signal.js       live updates through Firebase Realtime Database     datab
 server/captcha.js      reCAPTCHA check at sign-in     server/mail.js   all emails (Brevo)
 server/answers.js      the kinds of questions: what a right answer is, and how much a partly right one is worth
 server/integrity.js    signs that a paper deserves a second look     server/alike.js, likeness.js   written work that looks the same
-server/ai.js           prompts, checking of model replies, the offline fallback
+server/ai.js           the connection to the AI, answers about materials, study plans, written tasks
+server/drafts.js       AI questions: writing, solving again, changing, reading a photo     server/relay.js   AI for the public demo
 server/settings.js     the AI key from the System page, encrypted
 server/auth.js         session cookie     server/firebase.js   Firebase REST calls
 server/twostep.js      codes from an authenticator app     server/signins.js   sign-in history and lockout
@@ -149,7 +150,7 @@ The first real admin comes from the settings, never from the code. Either you ma
 | Live updates | Each person's line has an address of 43 random characters. Listing them is refused, only the server's account can write, and signing out other devices changes the address |
 | Requests from other sites | Refused by `SameSite` and by a second check of `Sec-Fetch-Site` |
 | Reading other people's data | Role and ownership are checked on the server for every request. `tests/reach.test.js` reads the list of addresses from the app and tries each one: without a sign-in, as a student with other people's numbers, as a teacher of another course and as the head of another department |
-| Keys | None in the code or its history. The AI key is set on Render or on the System page, where it is stored encrypted and only its last four characters are ever shown. Error logs leave it out |
+| Keys | None in the code or its history. The AI key is set on Render or on the System page, where it is stored encrypted and only its last four characters are ever shown. The demo never gets it. Error logs leave it out |
 | Overloading the server | Each person can send 900 requests a minute, 240 of them changes. Uploads are limited in size, number of fields and pages, a PDF gets 20 seconds, and very long lines in a pasted paper are cut |
 | Public demo admin | Limited to demo people, see *Test accounts* |
 | Injected SQL, scripts and formulas | Parameters in every query, React escaping with a strict content security policy, and escaped cells in CSV exports |
@@ -241,10 +242,10 @@ Also: search across everything (Ctrl K), dark mode, source check for AI question
 | Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and these have sections such as Alpha, Beta and Gamma. One main admin sees everything; a head of department manages only their own. Admins can teach as well: an instructor who becomes the head keeps their classes. |
 | Who teaches what | An instructor is chosen for each subject **and** section, and sees only those students. Assessments, written work, polls and announcements go to one section, several or the whole course |
 | Classes and attendance | A timetable with a register for each class. Everyone starts as present, so only the exceptions are marked |
-| Setting an assessment | One window in four steps: for whom, questions, time and rules, check. The main admin picks the branch, then the course and its sections; an instructor starts at their own courses. Every question is shown with its right answer before anything is set |
+| Setting an assessment | One window in four steps: for whom, questions, time and rules, check. The instructor or admin chooses the number of questions and the minutes freely (1 minute to a whole day). The main admin picks the branch, then the course and its sections; an instructor starts at their own courses. Every question is shown with its right answer before anything is set |
 | Told at once | Students get a window on their open page when something new is set, and at their next visit if they were away. It never covers a running test and never holds an answer |
 | Written work | Questions with their own marks and a marking guide only teachers see, written by hand or drafted by AI. Students answer each question or hand in a file, and the marks per question add up |
-| Panel for questions | Beside the test: the question bank with filters, **Pick 10 for me**, writing by hand, pasting a paper and the AI. The test stands next to it with marks, order and a view as the student will see it |
+| Panel for questions | Beside the test: the question bank with filters, **Pick 10 for me**, writing by hand, the AI, and a paper that is pasted or photographed. The test stands next to it with marks, order and a view as the student will see it |
 | Kinds of questions | One right answer, several (with part marks if the instructor wants), true or false, and a number with a margin. Code between backticks is shown as code |
 | Rules of a test | A code that is only told in the room, other questions for each student from a larger pool, one question at a time without going back, a calculator, negative marks, full screen |
 | Same work handed in | Every hand-in is compared with the others for that task: text, file and link. The instructor and the admins are told at once, and by email the first time. **To check** shows both side by side with the same passages marked. Nothing happens to a student until a person decides |
@@ -274,11 +275,23 @@ The policies were written for this demonstration and are not legal advice.
 
 ## AI integration
 
-1. The instructor picks a topic, difficulty and number of questions, and what to write from: a material of the course, a manual from their computer (PDF or text), pasted text, or the topic name alone.
-2. The server asks the model for JSON: question, four options, the answer, an explanation and the exact source sentence.
-3. Each draft is checked. Incomplete drafts, repeated options and questions already in the bank are dropped. The options are shuffled, because models prefer certain positions for the right answer.
+1. The instructor picks one or several topics, the kinds of questions, the level, how many (any number up to 100 at a time), and what to write from: a material of the course, a manual from their computer (PDF or text), pasted text, or the topic name alone. Wishes in their own words are possible.
+2. The server splits the paper into small parts and asks the model for them side by side. Each part appears on the page as soon as it is written, so nobody waits for the last question to read the first. From a long manual, each part gets only the pages that speak of its topic.
+3. Each draft is checked. Incomplete drafts, repeated options and questions already in the bank are dropped, and the missing ones are asked for once more. The options are shuffled, because models prefer certain positions for the right answer.
 4. The quoted sentence is searched for in the material. If it is not there, the instructor sees a red warning.
-5. Drafts wait for review. In the test editor an approved draft goes straight into the test.
+5. The model then solves every draft again without being told the key. If it gets another answer, or finds the wording unclear, the question carries a warning.
+6. Drafts wait for review. In the test editor an approved draft goes straight into the test.
+
+More help with a paper, always as a proposal that the instructor takes or leaves:
+
+| Where | What the AI does |
+|---|---|
+| Beside an open question | Checks the answer, writes better wrong options, makes the question easier or harder, writes another like it, explains the answer, or follows a wish. For new wrong options the question and its right answer are kept by the server, whatever the model says |
+| The whole paper | Solves every question without the key and marks those that need a look |
+| Paste or photo | Reads a photo of a printed paper, or a text that is out of order, into the plain form of a question paper. The instructor corrects it as text before anything is added. Answers the paper did not give are named |
+| After a test | Reads the counts of chosen options, without names, and says what the class misunderstood and which questions may be unclear |
+
+The public demo has no AI key. It asks the main server (`server/relay.js`), which adds the key, accepts only the demo's own pass and allows it 200 requests a day.
 
 For written work the model writes open questions with marks and a marking guide. They land in the form, where the instructor changes them before anything is saved.
 
@@ -300,6 +313,7 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 - The comparison of written work finds copied text, files and links within one task. Somebody who rewrites everything in their own words is not found, and a scanned page has no text to compare.
 - The server holds all data in memory. That suits a college department, not a million rows, and only one server can run at a time.
 - Firestore's free plan allows 50,000 reads and 20,000 writes a day. One start of the server takes about 1,700 reads.
+- AI questions depend on Google's free limits for the key. When they are used up, simple drafts are built from the notes until the next day. The second solving finds many wrong keys, but not all, so a person still has to read every question.
 - Files are limited to 4 MB and stored with the data. Scanned PDFs have no text for the AI to read.
 - Leaving the test page is counted, not prevented. This is not a proctoring system.
 - Because ten wrong tries close an address, somebody could keep a known address closed on purpose. Demo accounts are exempt.
@@ -317,4 +331,4 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 ## AI usage declaration
 
 - **During development:** this project was built with substantial help from Claude Code (Anthropic), which wrote code, tests, demo content and documentation under the candidate's direction. *Candidate: describe here in your own words what you decided, reviewed, changed and tested yourself.*
-- **In the application:** question drafts, study plans and answers about materials come from the configured AI model and are labelled with its name.
+- **In the application:** question drafts and changes, the second solving, papers read from photos, notes on results, study plans and answers about materials come from the configured AI model and are labelled with its name.

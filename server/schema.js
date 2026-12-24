@@ -559,6 +559,8 @@ alter table questions add constraint questions_answer_fits check (coalesce(case 
   when 'single' then jsonb_array_length(options) between 2 and 6 and correct between 0 and jsonb_array_length(options) - 1
   when 'multi' then jsonb_array_length(options) between 3 and 6 and jsonb_typeof(key) = 'array'
   when 'number' then jsonb_array_length(options) = 0 and jsonb_typeof(key->'value') = 'number' end, false));
+alter table assessments drop constraint if exists assessments_duration_min_check; -- the teacher chooses the time, up to a whole day
+alter table assessments add constraint assessments_duration_min_check check (duration_min between 1 and 1440);
 alter table answers drop constraint if exists answers_chosen_check;
 alter table answers add column if not exists reply jsonb;                     -- the answer to a multi ([0,2]) or number (3.5) question
 alter table answers add column if not exists seconds int not null default 0;  -- how long this question was on the screen

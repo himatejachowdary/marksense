@@ -5,6 +5,7 @@ import { Bubble, Rich, numberText, rightOnes } from '../answer.jsx';
 import { Bands, ConfirmButton, Empty, Field, Load, Modal, Outcome, Phase, Stats, Tabs, Title, TopicBars, useAction } from '../ui.jsx';
 import { SectionSwitch } from '../sections.jsx';
 import { TimeAndMarks } from '../charts.jsx';
+import { Waiting } from '../questions.jsx';
 
 function CopyButton({ id }) {
   const go = useNavigate();
@@ -28,6 +29,17 @@ function MoreAttempts({ a, onDone }) {
 }
 const Another = ({ t, a, onDone }) => a.phase === 'open' && t.sat >= t.allowed && !(t.attempt_id && !t.submitted_at) ? <ConfirmButton className="btn small" title={`One more attempt for ${t.name}?`} text="Only this student can sit the assessment once more, until it closes. The better paper counts." yes="Allow one more" onYes={async () => { await post(`/assessments/${a.id}/students/${t.student_id}/another`); onDone(); }}>Allow another</ConfirmButton> : null;
 
+/** The AI reads how the class answered and names what was misunderstood. It is asked only on a click, and gets no names. */
+function ClassNotes({ id, batch, released }) {
+  const [d, setD] = useState(null), [run, busy] = useAction();
+  const ask = async () => { const r = await run(() => post(`/assessments/${id}/ai/notes`, { batch: Number(batch) || 0 })); if (r) setD(r); };
+  return <section className="class-notes"><h2>What the class misunderstood</h2>{busy ? <Waiting what="Reading the answers" usual="Up to half a minute." />
+    : d ? <>{d.misunderstood.length ? <ol>{d.misunderstood.map((m, i) => <li key={i}><b>{m.idea}</b>{m.seen && <p className="muted">{m.seen}</p>}{m.teach && <p>{m.teach}</p>}</li>)}</ol> : <p>The answers show no common misunderstanding.</p>}
+        {d.unclear.length > 0 && <div className="notice"><p><b>Look at {d.unclear.length === 1 ? 'this question' : 'these questions'} again{released ? '' : ' before you release the results'}:</b></p><ul>{d.unclear.map((u) => <li key={u.n}>Question {u.n}, “<Rich text={u.text} />” {u.why}</li>)}</ul></div>}
+        {d.next && <p><b>Next lesson.</b> {d.next}</p>}<p className="muted">Written by {d.generator} from the numbers of this test, without names. It can be wrong. <button type="button" className="link-btn" onClick={ask}>Read them again</button></p></>
+    : <><p className="muted">AI can read every wrong answer, say which ideas are mixed up, and suggest what to teach again.</p><button type="button" className="btn" onClick={ask}>Let AI read the answers</button></>}</section>;
+}
+
 export default function TestReport() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
@@ -35,7 +47,7 @@ export default function TestReport() {
   const [batch, setBatch] = useState('');
   const s = useLoad(`/assessments/${id}/results?batch=${batch}`);
   const act = (what) => async () => { await post(`/assessments/${id}/${what}`); await s.reload(); };
-  return <Load state={s} what="this assessment">{({ assessment: a, attempts, items, topics, previous }) => {
+  return <Load state={s} what="this assessment">{({ assessment: a, attempts, items, topics, previous, ai }) => {
     const done = attempts.filter((t) => t.submitted_at && !t.voided), marks = done.map((t) => t.pct).sort((x, y) => x - y), n = done.length;
     const avg = n ? Math.round(marks.reduce((x, y) => x + y, 0) / n * 10) / 10 : null, median = n ? (marks[(n - 1) >> 1] + marks[n >> 1]) / 2 : null;
     const passed = done.filter((t) => t.passed).length, away = attempts.filter((t) => !t.attempt_id), check = attempts.filter((t) => t.signs.length || t.review).sort((x, y) => !!x.review - !!y.review || y.level - x.level), waiting = check.filter((t) => t.level === 2 && !t.review).length;
@@ -54,6 +66,7 @@ export default function TestReport() {
           {away.length > 0 && <li><b>{plural(away.length, 'student')}</b> did not take it{away.length <= 6 && `: ${away.map((t) => t.name).join(', ')}`}.</li>}
           {waiting > 0 && <li><button className="link-btn" onClick={() => setParams({ tab: 'check' })}>{plural(waiting, 'paper')} should be checked</button> before you release the results.</li>}</ul></section>
         <div className="split even"><section><h2>By topic</h2><TopicBars rows={topics} /></section><section><h2>How the marks are spread</h2><Bands bands={bands} /></section></div>
+        {ai && n > 2 && <ClassNotes key={batch} id={id} batch={batch} released={a.released} />}
         <section><h2>Time and marks</h2><TimeAndMarks papers={done} minutes={a.duration_min} link={(p) => `/papers/${p.attempt_id}`} /></section></> : <Empty>Nobody has handed in yet. The report fills itself as papers come in.</Empty>)}
       {tab === 'students' && <section><div className="head-row"><h2>Students</h2>{a.can_edit && <MoreAttempts a={a} onDone={s.reload} />}</div><div className="scroll"><table><thead><tr><th>Roll no.</th><th>Name</th><th className="n">Score</th><th className="n">%</th><th>Outcome</th><th>Handed in</th><th className="n">Minutes</th><th className="n">Attempts</th><th /></tr></thead><tbody>{attempts.map((t) => <tr key={t.student_id}><td className="code">{t.roll_no}</td><td>{t.submitted_at ? <Link to={`/papers/${t.attempt_id}`}>{t.name}</Link> : t.name}{t.section && !batch && <small>{t.section}</small>}</td>
         {t.voided ? <td colSpan={5} className="fail">Paper cancelled</td> : t.submitted_at ? <><td className="n">{num(t.score)}/{t.max_score}</td><td className="n">{t.pct}</td><td><Outcome passed={t.passed} /></td><td>{dateTime(t.submitted_at)}{t.auto_submitted && <small>time ran out</small>}</td><td className="n">{Math.round(t.seconds / 60)}</td></> : <td colSpan={5} className="muted">{t.attempt_id ? 'Writing now' : 'Not started'}</td>}

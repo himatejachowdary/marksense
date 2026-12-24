@@ -50,10 +50,14 @@ services:
       # Real AI questions. The value is typed on Render only, under Environment.
       - key: GEMINI_API_KEY
         sync: false
+      # With this pass, and only with it, the demo may ask the AI through this server. Render makes it up.
+      - key: RELAY_PASS
+        generateValue: true
       # Add later under Environment: RECAPTCHA_SITE_KEY, RECAPTCHA_SECRET, CONTACT_EMAIL. The app works without each of them.
 
   # The public demo behind "Try demo" on the starting page: the sample college only. It stores nothing and knows no real
   # person, so whatever visitors do is gone when it falls asleep. It has no Firestore, no Brevo and no admin of yours.
+  # It has no AI key either: it asks the server above, which adds its key and allows the demo so many requests a day.
   - type: web
     name: marksense-demo
     runtime: node
@@ -71,3 +75,12 @@ services:
         value: https://marksense-demo.web.app
       - key: JWT_SECRET
         generateValue: true
+      - key: AI_BASE_URL
+        value: https://marksense-api.onrender.com/api/relay
+      - key: AI_MODEL
+        value: gemini-3.8-flash
+      - key: AI_API_KEY
+        fromService:
+          type: web
+          name: marksense-api
+          envVarKey: RELAY_PASS

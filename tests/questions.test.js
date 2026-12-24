@@ -2,7 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot } from './helpers.js';
-import { parseDrafts } from '../server/ai.js';
+import { parseDrafts } from '../server/drafts.js';
 
 let t, teacher, student, course, topic, material, fake, reply;
 before(async () => {

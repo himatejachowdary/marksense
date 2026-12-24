@@ -127,7 +127,7 @@ test('AI test questions work from pasted text, come back for review, and a refus
   connect('one-model');
   const fact = 'A deadlock is a state in which two transactions wait for each other.';
   answer = (b) => (b.response_format ? { status: 400 } : { content: JSON.stringify({ questions: [{ question: 'What is a deadlock?', options: ['Two waits', 'A lock', 'A key', 'A view'], correct_index: 0, explanation: 'They wait.', source_quote: fact }] }) });
-  const r = await teacher.post(`/courses/${course.id}/questions/generate`, { topic: 'Transactions', difficulty: 'easy', count: 2, source_text: `${fact} `.repeat(6) });
+  const r = await teacher.post(`/courses/${course.id}/questions/generate`, { topic: 'Transactions', difficulty: 'easy', count: 1, source_text: `${fact} `.repeat(6) });
   assert.equal(r.status, 201); assert.equal(asked.length, 2);
   assert.deepEqual([r.data.questions[0].status, r.data.questions[0].quote_verified, r.data.questions[0].topic], ['pending', true, 'Transactions']);
   assert.equal((await teacher.post(`/courses/${course.id}/questions/generate`, { topic: 'Transactions', difficulty: 'easy', count: 2, source_text: 'short' })).status, 400);

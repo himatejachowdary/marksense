@@ -7,7 +7,7 @@ import { progress, publish } from '../live.js';
 import { generateTasks } from '../ai.js';
 import { lookForCopies, matchesFor, sideBySide } from '../alike.js';
 import { readUpload, upload } from '../upload.js';
-import { AiIn, aiSource, topicIn } from './questions.js';
+import { AiIn, aiSource, notesOf, topicIn } from './questions.js';
 
 // Everything around the lesson: sections, classes with attendance, written work and polls. (The tables and addresses say "assignments"; people read "written work".)
 const r = Router();
@@ -156,7 +156,7 @@ r.post('/courses/:id/assignments/draft', staff, upload.single('file'), async (re
   const b = check(z.object({ ...AiIn, count: z.coerce.number().int().min(1).max(15), marks: z.coerce.number().int().min(1).max(50).default(5), known: z.string().max(30_000).optional() }), req.body);
   const topic = b.topic || (b.topic_id && (await one('select name from topics where id=$1 and course_id=$2', [b.topic_id, c.id]))?.name) || '';
   const { sourceText } = await aiSource(req, c, b, `${b.count} written questions${topic && ` on ${topic}`}`);
-  res.json(await generateTasks({ course: c.title, topic, difficulty: b.difficulty, count: b.count, marks: b.marks, sourceText, existing: b.known ? b.known.split('\n') : [] }));
+  res.json(await generateTasks({ course: c.title, topic, difficulty: b.difficulty, count: b.count, marks: b.marks, sourceText, notes: await notesOf(c.id, [topic]), existing: b.known ? b.known.split('\n') : [] }));
 });
 r.delete('/assignments/:id', staff, async (req, res) => {
   const { row, course } = await owned('assignments', req, true);

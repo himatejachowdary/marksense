@@ -53,3 +53,8 @@ test('written work: a topic typed by hand joins the course once, and work needs 
   assert.equal((await work({ questions: [] })).status, 400);
   assert.equal((await work({ questions: [], body: 'Draw the schema.', max_marks: 10 })).status, 201);
 });
+test('the teacher chooses the time, from one minute to a whole day', async () => {
+  for (const [duration_min, status] of [[1, 201], [47, 201], [400, 201], [1440, 201], [1441, 400], [0, 400]]) {
+    const r = await admin.post(`/courses/${course.id}/assessments`, draft({ title: `Time ${duration_min}`, duration_min, closes_at: hours(50) })); assert.equal(r.status, status, `${duration_min}: ${r.raw}`);
+  }
+});

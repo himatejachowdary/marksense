@@ -88,14 +88,28 @@ if (AWAY) {
   setInterval(look, 60_000);
 }
 
+/** An answer that comes in parts, one JSON object a line: each goes to `onPart` at once, and the last one is returned. */
+async function follow(res, onPart) {
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader(); let rest = '', last = null, refused = null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      const lines = (rest + value).split('\n'); rest = lines.pop();
+      for (const l of lines) if (l) { last = JSON.parse(l); if (last.error) refused = last.error; else if (!last.done) onPart(last); }
+    }
+  } catch { heard = 0; }
+  if (refused) throw new Error(refused);
+  if (!last?.done) throw new Error('The connection was interrupted, so the rest is missing. What you see is kept.');
+  return last;
+}
 /** twice: this change may be sent again when no answer came, because doing it two times does no harm. */
-export async function api(path, { method = 'GET', body, headers, twice = method === 'GET' } = {}) {
+export async function api(path, { method = 'GET', body, headers, twice = method === 'GET', onPart } = {}) {
   const form = body instanceof FormData, mine = session();
   let res;
   try {
     for (let again = 0; ; again++) {
       await wake();
-      res = await fetch(`${AWAY}/api${path}`, { method, body: form ? body : body && JSON.stringify(body), headers: { ...(body && !form && { 'content-type': 'application/json' }), ...(mine && { authorization: `Bearer ${mine}` }), ...headers } }).catch((e) => { if (!AWAY || again === 3 || !twice) throw e; });
+      res = await fetch(`${AWAY}/api${path}`, { method, body: form ? body : body && JSON.stringify(body), headers: { ...(body && !form && { 'content-type': 'application/json' }), ...(mine && { authorization: `Bearer ${mine}` }), ...(onPart && { accept: 'application/x-ndjson, application/json' }), ...headers } }).catch((e) => { if (!AWAY || again === 3 || !twice) throw e; });
       // Nothing back: it fell asleep or was replaced by a new version in this very moment. Reading again is harmless; most changes are not repeated.
       if (res && (!AWAY || again === 3 || !twice || ![502, 503, 504].includes(res.status))) break;
       heard = 0; await new Promise((r) => setTimeout(r, 500 * again));
@@ -103,6 +117,7 @@ export async function api(path, { method = 'GET', body, headers, twice = method 
     if (res.status < 500) heard = Date.now();
     const fresh = AWAY && res.headers.get('x-session'); if (fresh && session() === mine) localStorage.setItem('session', fresh);
   } catch { heard = 0; throw unreachable(); }
+  if (onPart && res.ok && /ndjson/.test(res.headers.get('content-type') ?? '')) return follow(res, onPart).finally(() => { epoch++; });
   const data = await res.json().catch(() => null);
   if (method !== 'GET') epoch++;
   if (!res.ok) {

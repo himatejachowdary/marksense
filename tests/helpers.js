@@ -24,9 +24,9 @@ export async function boot() {
   const base = `http://localhost:${server.address().port}/api`;
   const as = async (name) => {
     let cookie = '';
-    const call = async (method, path, body) => {
+    const call = async (method, path, body, more) => {
       const form = body instanceof FormData;
-      const res = await fetch(base + path, { method, headers: { cookie, ...(body && !form && { 'content-type': 'application/json' }) }, body: form ? body : body && JSON.stringify(body) });
+      const res = await fetch(base + path, { method, headers: { cookie, ...(body && !form && { 'content-type': 'application/json' }), ...more }, body: form ? body : body && JSON.stringify(body) });
       const set = res.headers.getSetCookie?.()[0]; if (set) cookie = set.split(';')[0];
       const raw = await res.text();
       let data; try { data = JSON.parse(raw); } catch { data = raw; }
@@ -34,7 +34,7 @@ export async function boot() {
     };
     const me = name && await call('POST', '/auth/login', { email: `${name}@marksense.test`, password: DEMO_PASSWORD });
     if (name && me.status !== 200) throw new Error(`login failed for ${name}: ${me.raw}`);
-    return { get: (p) => call('GET', p), post: (p, b = {}) => call('POST', p, b), put: (p, b) => call('PUT', p, b), patch: (p, b) => call('PATCH', p, b), del: (p) => call('DELETE', p), cookie: () => cookie, me: me?.data };
+    return { get: (p) => call('GET', p), post: (p, b = {}, headers) => call('POST', p, b, headers), put: (p, b) => call('PUT', p, b), patch: (p, b) => call('PATCH', p, b), del: (p) => call('DELETE', p), cookie: () => cookie, me: me?.data };
   };
   return { as, one, many, tx, base, stop: async () => { server.closeAllConnections(); server.close(); await close(); } };
 }

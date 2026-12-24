@@ -8,7 +8,9 @@ import { ANSWERED } from '../answers.js';
 import { checkPapers } from '../integrity.js';
 import { publish } from '../live.js';
 import { toCsv } from '../csv.js';
-import { QuestionIn, addQuestion, assertNotFrozen, changeQuestion, topicIn } from './questions.js';
+import { QuestionIn, addQuestion, assertNotFrozen, changeQuestion, countAi, topicIn } from './questions.js';
+import { aiReady } from '../ai.js';
+import { readResults } from '../drafts.js';
 import { studentTests } from './student.js';
 
 const r = Router();
@@ -16,7 +18,7 @@ const staff = allow('admin', 'instructor');
 
 const AssessmentIn = z.object({
   title: text(200), instructions: z.string().trim().max(3000).default(''),
-  duration_min: z.number().int().min(1).max(300), pass_pct: z.number().int().min(1).max(100),
+  duration_min: z.number().int().min(1).max(1440), pass_pct: z.number().int().min(1).max(100),
   negative_pct: z.number().int().min(0).max(100).default(0), shuffle: z.boolean().default(true),
   opens_at: z.coerce.date(), closes_at: z.coerce.date(), release_mode: z.enum(['manual', 'on_close']).default('manual'),
   max_attempts: z.number().int().min(1).max(5).default(1), guard: z.boolean().default(false),
@@ -177,24 +179,8 @@ r.post('/assessments/:id/release', staff, async (req, res) => {
   res.json({ ok: true });
 });
 
-r.get('/assessments/:id/results', staff, async (req, res) => {
-  const a = await assessmentFor(req.user, req.params.id, {}); delete a.course;
-  const batch = Number(req.query.batch) || 0, mine = [a.id, req.user.id, a.course_id, batch];
-  await sweepExpired();
-  // One row per student: the paper that counts, or the newest one if the instructor cancelled it.
-  const attempts = await many(
-    `select u.id as student_id, u.name, u.roll_no, (select b.name from enrollments e join batches b on b.id=e.batch_id where e.course_id=$2 and e.student_id=u.id) as section, t.id as attempt_id, t.started_at, t.submitted_at, t.auto_submitted, t.focus_losses, t.score, t.score_was, t.max_score, t.pct, t.passed, t.voided, t.review, t.review_note, t.attempt_no,
-       extract(epoch from t.submitted_at - t.started_at)::int as seconds, (select count(*)::int from attempts x where x.assessment_id=$1 and x.student_id=u.id) as sat,
-       $3 + coalesce((select extra from extra_attempts e where e.assessment_id=$1 and e.student_id=u.id), 0) as allowed
-     from users u left join lateral (select * from attempts x where x.assessment_id=$1 and x.student_id=u.id order by x.counts desc, x.id desc limit 1) t on true
-     where (t.id is not null or u.id in (select e.student_id from enrollments e where e.course_id=$2 and test_for($1, e.batch_id))) and u.role='student' and sees_seat($4, $2, u.id, $5)
-     order by t.voided nulls last, t.pct desc nulls last, u.roll_no`, [a.id, a.course_id, a.max_attempts, req.user.id, batch]);
-  const checks = await checkPapers([a.id]);
-  for (const t of attempts) { const x = checks.get(t.attempt_id); t.level = x?.level ?? 0; t.signs = x?.signs ?? []; }
-  const topics = await many(`select tp.id as topic_id, tp.name as topic, sum(ts.earned)::int as earned, sum(ts.marks)::int as marks, round(100.0*sum(ts.earned)/sum(ts.marks),1)::float8 as pct
-    from topic_scores ts join topics tp on tp.id=ts.topic_id where ts.assessment_id=$1 and sees_seat($2, $3, ts.student_id, $4) group by tp.id order by tp.id`, mine);
-  const previous = await one(`select s.id, s.title, round(avg(t.pct)::numeric,1)::float8 as average from assessment_state s join attempts t on t.assessment_id=s.id and t.counts and t.submitted_at is not null
-    where s.course_id=$1 and s.closes_at < $2 and s.id<>$3 and sees_test($4, s.id) and sees_seat($4, $1, t.student_id, $5) and exists (select 1 from attempts y where y.assessment_id=$3 and y.student_id=t.student_id) group by s.id, s.title, s.closes_at order by s.closes_at desc limit 1`, [a.course_id, a.closes_at, a.id, req.user.id, batch]);
+/** How each question worked. `mine` is the test, the person who asks, the course and one section or 0. */
+async function itemsOf(mine) {
   // Item analysis. "gap" compares the stronger half of the class with the weaker half:
   // a good question is answered right more often by the stronger half.
   const items = await many(
@@ -216,6 +202,27 @@ r.get('/assessments/:id/results', staff, async (req, res) => {
     if (q.kind === 'number') q.numbers = [...times].sort((x, y) => y[1] - x[1]).slice(0, 4);
     delete q.given;
   }
+  return items;
+}
+r.get('/assessments/:id/results', staff, async (req, res) => {
+  const a = await assessmentFor(req.user, req.params.id, {}); delete a.course;
+  const batch = Number(req.query.batch) || 0, mine = [a.id, req.user.id, a.course_id, batch];
+  await sweepExpired();
+  // One row per student: the paper that counts, or the newest one if the instructor cancelled it.
+  const attempts = await many(
+    `select u.id as student_id, u.name, u.roll_no, (select b.name from enrollments e join batches b on b.id=e.batch_id where e.course_id=$2 and e.student_id=u.id) as section, t.id as attempt_id, t.started_at, t.submitted_at, t.auto_submitted, t.focus_losses, t.score, t.score_was, t.max_score, t.pct, t.passed, t.voided, t.review, t.review_note, t.attempt_no,
+       extract(epoch from t.submitted_at - t.started_at)::int as seconds, (select count(*)::int from attempts x where x.assessment_id=$1 and x.student_id=u.id) as sat,
+       $3 + coalesce((select extra from extra_attempts e where e.assessment_id=$1 and e.student_id=u.id), 0) as allowed
+     from users u left join lateral (select * from attempts x where x.assessment_id=$1 and x.student_id=u.id order by x.counts desc, x.id desc limit 1) t on true
+     where (t.id is not null or u.id in (select e.student_id from enrollments e where e.course_id=$2 and test_for($1, e.batch_id))) and u.role='student' and sees_seat($4, $2, u.id, $5)
+     order by t.voided nulls last, t.pct desc nulls last, u.roll_no`, [a.id, a.course_id, a.max_attempts, req.user.id, batch]);
+  const checks = await checkPapers([a.id]);
+  for (const t of attempts) { const x = checks.get(t.attempt_id); t.level = x?.level ?? 0; t.signs = x?.signs ?? []; }
+  const topics = await many(`select tp.id as topic_id, tp.name as topic, sum(ts.earned)::int as earned, sum(ts.marks)::int as marks, round(100.0*sum(ts.earned)/sum(ts.marks),1)::float8 as pct
+    from topic_scores ts join topics tp on tp.id=ts.topic_id where ts.assessment_id=$1 and sees_seat($2, $3, ts.student_id, $4) group by tp.id order by tp.id`, mine);
+  const previous = await one(`select s.id, s.title, round(avg(t.pct)::numeric,1)::float8 as average from assessment_state s join attempts t on t.assessment_id=s.id and t.counts and t.submitted_at is not null
+    where s.course_id=$1 and s.closes_at < $2 and s.id<>$3 and sees_test($4, s.id) and sees_seat($4, $1, t.student_id, $5) and exists (select 1 from attempts y where y.assessment_id=$3 and y.student_id=t.student_id) group by s.id, s.title, s.closes_at order by s.closes_at desc limit 1`, [a.course_id, a.closes_at, a.id, req.user.id, batch]);
+  const items = await itemsOf(mine);
   if (req.query.format === 'csv') {
     const marks = await many('select an.attempt_id, an.question_id, an.marks_awarded from answers an join attempts t on t.id=an.attempt_id where t.assessment_id=$1 and t.submitted_at is not null', [a.id]);
     const by = new Map(marks.map((m) => [`${m.attempt_id}-${m.question_id}`, m.marks_awarded]));
@@ -223,7 +230,17 @@ r.get('/assessments/:id/results', staff, async (req, res) => {
     return res.send(toCsv([['Roll number', 'Name', 'Section', 'Score', 'Out of', 'Percent', 'Passed', 'Minutes used', 'Attempts', 'To check', ...items.map((q, i) => `Q${i + 1} ${q.topic}`)],
       ...attempts.map((t) => [t.roll_no, t.name, t.section ?? '', ...(t.submitted_at && !t.voided ? [t.score, t.max_score, t.pct, t.passed ? 'yes' : 'no', Math.round(t.seconds / 6) / 10, t.sat, t.review ?? t.signs.join('; '), ...items.map((q) => by.get(`${t.attempt_id}-${q.id}`) ?? '')] : [t.voided ? 'cancelled' : 'absent'])])]));
   }
-  res.json({ assessment: a, attempts, items, topics, previous: previous ?? null });
+  res.json({ assessment: a, attempts, items, topics, previous: previous ?? null, ai: aiReady() });
+});
+/** The AI reads the numbers of a test, without names, and says what the class misunderstood. Nothing is stored. */
+r.post('/assessments/:id/ai/notes', staff, async (req, res) => {
+  const a = await assessmentFor(req.user, req.params.id, {}), batch = check(z.object({ batch: z.coerce.number().int().min(0).default(0) }), req.body).batch, mine = [a.id, req.user.id, a.course_id, batch];
+  if (!aiReady()) fail(503, 'No AI key is set yet. The main admin sets one under System.');
+  const items = (await itemsOf(mine)).filter((q) => q.answered_by > 0);
+  const all = await one('select count(*)::int as n, round(avg(pct)::numeric,1)::float8 as average from attempts where assessment_id=$1 and submitted_at is not null and counts and sees_seat($2, $3, student_id, $4)', mine);
+  if (all.n < 3) fail(409, 'At least three papers are needed for this.');
+  await countAi(req, 'ai.help', `read the results of ${a.title}`);
+  res.json(await readResults({ course: a.course?.title ?? '', title: a.title, students: all.n, average: all.average, items }));
 });
 
 /** The instructor's decision about one paper: nothing wrong, cancel it, or take the decision back. */

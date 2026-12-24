@@ -10,7 +10,8 @@ import { check, fail } from './http.js';
 import { lineFor } from './signal.js';
 import * as store from './store.js';
 import { z } from 'zod';
-import { aiReady, aiLabel } from './ai.js';
+import { aiReady, aiLabel, wakeAi } from './ai.js';
+import relay from './relay.js';
 import { loadSettings } from './settings.js';
 import accounts from './routes/accounts.js';
 import courses from './routes/courses.js';
@@ -37,6 +38,7 @@ app.use('/api', (req, res, next) => {
   res.set({ 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE', 'Access-Control-Allow-Headers': 'authorization, content-type, x-device', 'Access-Control-Max-Age': '7200' }).status(204).end();
 });
 app.use('/api', (req, _res, next) => { if (!['GET', 'HEAD'].includes(req.method) && req.get('sec-fetch-site') === 'cross-site' && !(WEB && req.get('origin') === WEB)) fail(403, 'This request came from another site.'); next(); });
+app.use('/api', relay); // before the limit below, because a photo of a question paper may come along
 app.use(express.json({ limit: '400kb' }));
 app.use(cookieParser());
 
@@ -50,6 +52,7 @@ if (store.storeOn()) app.use('/api', (req, res, next) => {
   next();
 });
 app.get('/api/health', async (_req, res) => {
+  wakeAi();
   await one('select 1');
   if (store.state().stale) fail(503, 'Another server has taken over.');
   res.json({ ok: true, data: demoOn() ? 'sample' : store.storeOn() ? 'firestore' : 'postgresql', ...(store.state().error && { not_saved: true }), ...(process.env.RENDER_GIT_COMMIT && { version: process.env.RENDER_GIT_COMMIT.slice(0, 7) }), ai: aiReady() ? aiLabel() : 'not configured' });
@@ -61,6 +64,9 @@ app.use('/api', requireUser);
 const perPerson = (limit, skip) => rateLimit({ windowMs: 60_000, limit, skip, standardHeaders: true, legacyHeaders: false, message: { error: 'That was very fast. Wait a minute and try again.' },
   keyGenerator: (req) => (req.user.shared ? `${req.user.id} ${ipKeyGenerator(req.ip)}` : String(req.user.id)) });
 app.use('/api', perPerson(900, () => false), perPerson(240, (req) => ['GET', 'HEAD'].includes(req.method)));
+// Visitors of the demo share its accounts, and all of them share the free requests of the AI. So each visitor gets some.
+const visitor = rateLimit({ windowMs: 24 * 3600_000, limit: 40, skip: (req) => !req.user.shared, keyGenerator: (req) => ipKeyGenerator(req.ip), standardHeaders: true, legacyHeaders: false, message: { error: 'The demo allows 40 AI requests a day for each visitor. Try again tomorrow.' } });
+app.use('/api', (req, res, next) => (req.method === 'POST' && /^\/(courses\/\d+\/(questions\/generate|ai\/\w+|assignments\/draft)|assessments\/\d+\/ai\/notes|materials\/\d+\/ask|topics\/\d+\/plan)\/?$/i.test(req.path) ? visitor(req, res, next) : next()));
 app.get('/api/live/line', (req, res) => res.json({ url: lineFor(req.user), now: Date.now() }));
 app.get('/api/live', openStream);
 app.post('/api/ticket', (req, res) => { const { path: to } = check(z.object({ path: z.string().startsWith('/api/').max(600) }), req.body); res.json({ ticket: ticketFor(req.user, to) }); });

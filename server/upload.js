@@ -6,6 +6,11 @@ export const upload = multer({ storage: multer.memoryStorage(), limits: { fileSi
 const PAGES = 500, PATIENCE = 20_000;
 const TYPES = { pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain' };
 
+/** A photo or a screenshot, as the AI takes it. The first bytes say what it really is. */
+export function readPicture(file) {
+  const b = file.buffer, type = b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : b.subarray(1, 4).toString('latin1') === 'PNG' ? 'png' : b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'webp' : fail(400, 'Choose a photo or a screenshot (JPG, PNG or WEBP).');
+  return `data:image/${type};base64,${b.toString('base64')}`;
+}
 /** Checks the real content, not only the extension, and pulls out text the AI can read. */
 export async function readUpload(file) {
   const name = Buffer.from(file.originalname, 'latin1').toString('utf8').slice(-200);

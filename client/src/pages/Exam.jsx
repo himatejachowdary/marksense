@@ -176,7 +176,7 @@ function Paper({ paper }) {
   const answered = Object.values(answers).filter(isAnswered).length;
   const flagged = Object.values(answers).filter((a) => a.flagged).length;
   const secs = Math.max(0, Math.ceil(left / 1000));
-  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  const two = (n) => String(n).padStart(2, '0'), clock = secs < 3600 ? `${Math.floor(secs / 60)}:${two(secs % 60)}` : `${Math.floor(secs / 3600)}:${two(Math.floor(secs / 60) % 60)}:${two(secs % 60)}`;
 
   return <div className={`exam ${paper.guard ? 'guard' : ''}`}>
     <header className="exam-top"><div><b>{paper.title}{paper.attempt_no > 1 && `, attempt ${paper.attempt_no}`}</b><small className={saving === 'offline' ? 'fail' : ''} role="status">{saving === 'saved' ? 'All answers saved' : saving === 'saving' ? 'Saving…' : 'Offline. Your answers will be saved when you reconnect.'}</small></div>

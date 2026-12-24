@@ -25,7 +25,7 @@ export default function Questions({ course, reload }) {
     <Load state={s} what="questions">{(d) => <>
       {d.questions.length ? <ul className="qbank">{d.questions.map((q) => <Question key={q.id} q={q} onEdit={() => setOpen({ q })} reload={s.reload} />)}</ul> : <Empty>{Object.values(f).some(Boolean) ? 'No question matches these filters.' : 'No questions yet. Write one, paste a question paper you already have, or let AI draft some from your notes.'}</Empty>}
       {open === 'ai' && <GenerateQuestions {...parts} ai={d.ai} />}</>}</Load>
-    {open === 'paste' && <PasteQuestions {...parts} />}
+    {open === 'paste' && <PasteQuestions {...parts} ai={s.data?.ai} />}
     {open && typeof open === 'object' && <QuestionEditor {...parts} q={open.q} />}</>;
 }
 function Reported({ course }) {

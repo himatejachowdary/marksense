@@ -12,7 +12,8 @@ after(() => t.stop());
 function routes() {
   const found = [], walk = (stack) => { for (const l of stack) { if (l.route) for (const m of Object.keys(l.route.methods)) found.push([m, l.route.path]); else if (l.handle.stack) walk(l.handle.stack); } };
   walk(app.router.stack);
-  return found.filter(([, p]) => !p.includes('*')).map(([m, p]) => ({ method: m === 'delete' ? 'del' : m, path: p.replace(/^\/api/, ''), at: p.replace(/^\/api/, '').replace(/:\w+/g, '2000000000') }));
+  // The relay for the demo knows no people, only a pass of its own: ai.test.js tries that.
+  return found.filter(([, p]) => !p.includes('*') && !p.startsWith('/relay/')).map(([m, p]) => ({ method: m === 'delete' ? 'del' : m, path: p.replace(/^\/api/, ''), at: p.replace(/^\/api/, '').replace(/:\w+/g, '2000000000') }));
 }
 const OPEN = ['/health', '/verify/:code'], ALSO_OPEN = /^\/auth\/(?!me$)/;
 // What a student may call at all. Each of these checks by itself whose data is asked for: see the next tests.
@@ -91,8 +92,9 @@ test('texts made to be slow, uploads made to be large and somebody who never sto
   assert.ok(performance.now() - from < 3000, `${Math.round(performance.now() - from)} ms`);
   const form = new FormData(); for (let i = 0; i < 60; i++) form.append(`f${i}`, 'x');
   const c = await t.one("select id from courses where code='DS301'"); assert.equal((await teacher.post(`/courses/${c.id}/materials`, form)).status, 400);
-  let last; for (let i = 0; i < 260; i++) { last = (await teacher.post('/me/notifications/seen')).status; if (last !== 200) break; }
-  assert.equal(last, 429); assert.equal((await admin.post('/me/notifications/seen')).status, 200, 'nobody else has to wait');
+  // Twenty at a time: the limit counts for a minute, which a busy computer could need for 260 clicks one after the other.
+  let last = []; for (let i = 0; i < 13 && !last.includes(429); i++) last = (await Promise.all(Array.from({ length: 20 }, () => teacher.post('/me/notifications/seen')))).map((r) => r.status);
+  assert.ok(last.includes(429)); assert.equal((await admin.post('/me/notifications/seen')).status, 200, 'nobody else has to wait');
 });
 
 test('a teacher of another course and the admin of another department reach nothing of a course, at any address', async () => {

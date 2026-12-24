@@ -34,9 +34,11 @@ function options(line) {
 
 export function parsePaper(text) {
   const out = [], byNumber = new Map();
-  let q = null, topic = '', level = '', part = null, gap = false;
+  let q = null, topic = '', level = '', part = null, gap = false, code = false;
   const begin = (line, n, words) => { q = { line, n, text: words, options: [], answer: '', explanation: '', topic, difficulty: level }; out.push(q); if (n) byNumber.set(n, q); part = 'text'; };
-  text.replace(/^\uFEFF/, '').split(/\r?\n/).forEach((raw, i) => {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/), lastTicks = lines.findLastIndex((l) => l.includes('```'));
+  lines.forEach((raw, i) => {
+    if (code) { q.text += `\n${raw.slice(0, 2000).trimEnd()}`; if (raw.includes('```')) code = false; return; } // inside ``` the spaces matter
     // Long gaps and endless lines are cut short: the patterns above would need minutes for them.
     const row = raw.slice(0, 20_000).replace(/[\u00a0\t]+/g, ' ').replace(/\s{9,}/g, ' '.repeat(8)).trim();
     if (!row) { gap = true; return; }
@@ -60,6 +62,7 @@ export function parsePaper(text) {
       }
       part = 'option'; return;
     }
+    code = i < lastTicks && row.split('```').length % 2 === 0 && (!q || part === 'text' || START.test(row));
     if ((x = m(START)) && (!q || q.options.length || q.answer || Number(x[1]) === q.n + 1)) return begin(i + 1, Number(x[1]), x[2].trim());
     if ((x = m(BARE)) && (!q || q.options.length || q.answer)) return begin(i + 1, 0, x[1].trim());
     if (!q || (fresh && (q.options.length >= 2 || q.answer))) return begin(i + 1, 0, row);

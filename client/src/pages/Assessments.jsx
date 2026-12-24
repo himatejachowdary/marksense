@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { api, dateTime, forInput, plural, post, useLoad, when } from '../api.js';
 import { AudienceFields, Builder, Line, forWhom, useAudience } from '../build.jsx';
 import { ConfirmButton, Empty, Field, Load, Phase, Stats, Tabs, Title, useAction } from '../ui.jsx';
-import { TopicField, outOfForm, topicName } from '../questions.jsx';
+import { NumberField, TopicField, outOfForm, topicName } from '../questions.jsx';
 import { Key, Rich } from '../answer.jsx';
 import { Studio, asLine, forServer, lineProblem } from '../studio.jsx';
 import { Meter } from '../charts.jsx';
@@ -86,7 +86,7 @@ function AssessmentBuilder({ a, start, onClose }) {
   const alter = (fn) => { setDirty(true); setPapers((p) => ({ ...p, [cid]: fn(p[cid] ?? []) })); };
   const total = list.reduce((n, x) => n + (x.marks || 0), 0), even = new Set(list.map((x) => x.marks)).size < 2, some = v.draw !== null, each = some ? Math.min(v.draw, list.length) : list.length;
   const opens = v.now ? Date.now() : +new Date(v.opens_at), closes = +new Date(v.closes_at), broken = list.findIndex(lineProblem);
-  const wrong = closes <= opens ? 'The closing time must be after the opening time.' : closes <= Date.now() ? 'The closing time has passed.' : !(v.duration_min >= 1 && v.duration_min <= 300 && v.pass_pct >= 1 && v.pass_pct <= 100) ? 'Fill in the minutes and the pass mark.'
+  const wrong = closes <= opens ? 'The closing time must be after the opening time.' : closes <= Date.now() ? 'The closing time has passed.' : !(v.duration_min >= 1 && v.duration_min <= 1440 && v.pass_pct >= 1 && v.pass_pct <= 100) ? 'Fill in the minutes and the pass mark.'
     : some && !(v.draw >= 1 && v.draw <= 100) ? 'Say how many questions each student gets.' : v.entry_code !== null && !/^[a-z0-9]{4,12}$/i.test(v.entry_code) ? 'The entry code needs 4 to 12 letters or numbers.' : '';
   const mixed = some && v.draw < list.length && !even ? 'When each student gets other questions, all of them need the same marks.' : '';
   const steps = [['For whom', Boolean(who.ready && v.title.trim() && course), who.course?.code], ['Questions', list.length > 0 && broken < 0, list.length ? `${list.length}, ${plural(total, 'mark')}` : ''], ['Time and rules', !wrong && !mixed, `${v.duration_min || 0} min`], ['Check', false]];
@@ -112,7 +112,8 @@ function AssessmentBuilder({ a, start, onClose }) {
     {at === 1 && (course ? <Studio key={cid} course={course} bank={bank} ai={ai} loading={stock.of !== bankPath} list={list} alter={alter} topic={topicName(course, topic)} reload={() => { full.reload(); stock.reload(); }} /> : <p className="loading" role="status">Loading the course…</p>)}
     {at === 2 && <><Group title="When"><fieldset className="line-group"><legend>Opens</legend><div className="seg" role="group" aria-label="Opens"><button type="button" aria-pressed={v.now} onClick={() => put({ now: true })}>As soon as it is set</button><button type="button" aria-pressed={!v.now} onClick={() => put({ now: false })}>At a set time</button></div>{!v.now && <input type="datetime-local" required aria-label="Opening time" value={v.opens_at} onChange={set('opens_at')} />}</fieldset>
         <fieldset className="line-group"><legend>Closes</legend><input type="datetime-local" required aria-label="Closing time" value={v.closes_at} onChange={set('closes_at')} /><div className="topic-list">{LENGTHS.map(([l, ms]) => <button type="button" key={l} onClick={() => put({ closes_at: forInput(opens + ms) })}>{l} after opening</button>)}</div></fieldset>
-        <Field label="Minutes" hint="The clock of each student starts when that student starts, and a refresh does not stop it."><input type="number" min={1} max={300} required value={v.duration_min || ''} onChange={set('duration_min', true)} /></Field>
+        <NumberField label="Minutes" quick={[...new Set([...(list.length && list.length <= 1440 ? [list.length] : []), 15, 30, 45, 60, 90, 120, 180])].sort((x, y) => x - y)} min={1} max={1440} value={v.duration_min} onChange={(duration_min) => put({ duration_min })}
+          hint={`You choose the time.${list.length ? ` ${plural(list.length, 'minute')} would be one for each question.` : ''} The clock of each student starts when that student starts, and a refresh does not stop it.`} />
         <Field label="Attempts" hint={v.max_attempts > 1 ? 'The best attempt counts.' : ''}><select value={v.max_attempts} onChange={set('max_attempts', true)}><option value={1}>One</option>{[2, 3, 4, 5].map((n) => <option key={n} value={n}>Up to {n}</option>)}</select></Field></Group>
       <Group title="Marks"><Field label="Pass mark, %"><input type="number" min={1} max={100} required value={v.pass_pct || ''} onChange={set('pass_pct', true)} /></Field>
         <Field label="Wrong answers"><select value={v.negative_pct} onChange={set('negative_pct', true)}><option value={0}>No marks are taken away</option><option value={25}>Lose a quarter of the marks</option><option value={33}>Lose a third of the marks</option></select></Field>

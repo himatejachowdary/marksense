@@ -47,6 +47,8 @@ Do this again after every change in `client/`. The server also serves the websit
 firebase hosting:sites:create marksense-demo
 ```
 
+The demo gets its AI from the main server. Render makes up the pass between them (`RELAY_PASS`), so you enter the AI key once, for the main server only.
+
 Both servers share the free hours of one Render workspace. They count only while awake.
 
 ## 4. Optional keys
@@ -59,10 +61,10 @@ Add them on Render under **Environment**. The app works without them.
 | Contact on the privacy page | `CONTACT_EMAIL` | an address you are happy to show publicly |
 
 ## 5. Check before submitting
-- https://marksense-api.onrender.com/api/health shows `"ok":true` and the name of your AI model, not "not configured".
+- https://marksense-api.onrender.com/api/health shows `"ok":true` and the name of your AI model, not "not configured". The same is true for https://marksense-demo.onrender.com/api/health.
 - **Try demo** opens every role in a private window.
 - Live updates: open a test as a student in one window. In the other, press **+5 min** in the instructor's live view. The clock changes within a second or two.
-- Generate questions as instructor. The drafts name your model, not "offline drafter".
+- Generate questions as instructor, also in the demo. The first ones appear after a few seconds. The drafts name your model, not "offline drafter".
 - As **your own** admin, add an instructor with an address of your own (the public demo admin cannot send emails) and "Email a link". The email arrives (look in spam), and you can sign in with the password you choose.
 - Sign in with your `ADMIN_EMAIL` and the password you gave it in the Firebase console. The code comes to the mailbox in `MAIL_FROM`.
 - As instructor, open a released paper in the reports and press **Change marks**. The student's open page shows it without a refresh.

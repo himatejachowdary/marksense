@@ -75,7 +75,7 @@ r.get('/courses/:id/questions.csv', staff, async (req, res) => {
 });
 r.post('/courses/:id/questions/import', staff, async (req, res) => {
   const c = await courseFor(req.user, req.params.id, { write: true });
-  const b = check(z.object({ text: z.string().min(1, 'Paste at least one question.').max(300_000), dry_run: z.boolean().default(false),
+  const b = check(z.object({ text: z.string().min(1, 'Paste at least one question.').max(300_000), dry_run: z.boolean().default(false), for_paper: z.boolean().default(false),
     topic: z.string().trim().max(100).default(''), difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'), pool: z.enum(['exam', 'practice']).default('exam') }), req.body);
   // Either rows from a spreadsheet with column names, or a question paper as people type it.
   const { text, dry_run } = b, table = parseTable(text);
@@ -89,7 +89,7 @@ r.post('/courses/:id/questions/import', staff, async (req, res) => {
   }
   if (rows.length > 300) fail(400, 'Import at most 300 questions at a time.');
   const topics = await many('select id, name from topics where course_id=$1', [c.id]);
-  const seen = new Set((await many('select lower(text) as t from questions where course_id=$1', [c.id])).map((x) => x.t));
+  const bank = new Map((await many("select id, lower(text) as t, (status='approved' and pool='exam') as ready from questions where course_id=$1 order by id", [c.id])).map((x) => [x.t, x])), seen = new Set();
   const problems = [], good = [];
   for (const row of rows) {
     const bad = (message) => problems.push({ line: row.line, message });
@@ -99,11 +99,13 @@ r.post('/courses/:id/questions/import', staff, async (req, res) => {
     if (!topic) topics.push(topic = { id: undefined, name });
     const p = QuestionIn.safeParse({ topic_id: topic.id, topic: topic.name, text: row.question, ...readKey(row.answer, row.options ?? 'abcdef'.split('').map((k) => row[k]).filter((x) => x?.trim())), explanation: row.explanation ?? '', difficulty: (row.difficulty || b.difficulty).toLowerCase(), pool: row.use ? (/^practice$/i.test(row.use) ? 'practice' : 'exam') : b.pool });
     if (!p.success) { const i = p.error.issues[0]; bad(['correct', 'key'].includes(i.path[0]) ? 'the answer is missing or not one of the options. Add a line such as "Answer: B", "Answer: A, C" or "Answer: 3.5"' : `${i.path[0]}: ${i.message}`); continue; }
-    if (seen.has(p.data.text.toLowerCase())) { bad('this question is already in the bank'); continue; }
-    seen.add(p.data.text.toLowerCase()); good.push(p.data);
+    const key = p.data.text.toLowerCase(), known = bank.get(key);
+    if (seen.has(key)) { bad('this question is in the text twice'); continue; }
+    if (known && !b.for_paper) { bad('this question is already in the bank'); continue; }
+    seen.add(key); good.push({ ...p.data, ...(known?.ready && { id: known.id }) }); // a paper takes the question that is there
   }
   const made = topics.filter((x) => !x.id && good.some((q) => q.topic === x.name)).map((x) => x.name);
-  if (problems.length || dry_run) return res.json({ added: 0, ready: problems.length ? 0 : good.length, problems: problems.slice(0, 50), new_topics: made, preview: good.slice(0, 300) });
+  if (problems.length || dry_run || b.for_paper) return res.json({ added: 0, ready: problems.length ? 0 : good.length, known: good.filter((q) => q.id).length, problems: problems.slice(0, 50), new_topics: made, preview: good.slice(0, 300) });
   for (const name of made) { const t = await topicIn(c.id, { topic: name }); for (const q of good) if (q.topic === name) q.topic_id = t.id; }
   const rowsIn = await many(`insert into questions (course_id,topic_id,text,kind,options,correct,key,explanation,difficulty,pool,created_by)
     select $1, d.topic_id, d.text, d.kind, d.options, d.correct, nullif(d.key, 'null'::jsonb), d.explanation, d.difficulty, d.pool, $2
