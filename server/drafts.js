@@ -72,7 +72,7 @@ async function side(parts, atOnce, work) {
 }
 const cut = (list, size) => { const n = Math.ceil(list.length / size); return Array.from({ length: n }, (_, i) => list.slice(Math.round((i * list.length) / n), Math.round(((i + 1) * list.length) / n))); };
 /** Every topic gets its share. A paper is written in small parts side by side, so the first questions are there after a few seconds. */
-export const share = (count, topics) => cut(Array.from({ length: count }, (_, i) => topics[Math.floor((i * topics.length) / count)]), Math.max(4, Math.ceil(count / 10)));
+export const share = (count, topics) => cut(Array.from({ length: count }, (_, i) => topics[Math.floor((i * topics.length) / count)]), count <= 12 ? 3 : Math.max(4, Math.ceil(count / 10)));
 /**
  * A long manual does not go whole with every part: that is slow. Each part gets the pieces that speak of its topics most,
  * and parts with the same topic get different ones. When the topics are not named in the text, each part gets another stretch of it.
@@ -180,7 +180,7 @@ export async function solveQuestions({ course, questions }) {
     const a = found.find((x) => x.n === i + 1); if (!a) return null;
     if (q.kind === 'number') return Number.isFinite(a.value) ? { agrees: Math.abs(a.value - q.key.value) <= (q.key.within || 0) + 1e-6 * Math.max(1, Math.abs(q.key.value)), says: String(a.value), problem: a.problem } : null;
     const says = [...new Set(a.correct)].filter((n) => Number.isInteger(n) && n >= 0 && n < q.options.length).sort((x, y) => x - y);
-    return { agrees: says.length > 0 && String(says) === String(q.kind === 'multi' ? q.key : [q.correct]), says: says.map((n) => `${LETTERS[n]}. ${q.options[n]}`).join(', ') || 'no option', problem: a.problem };
+    return { agrees: says.length > 0 && String(says) === String(q.kind === 'multi' ? q.key : [q.correct]), says: says.map((n) => `${LETTERS[n]}. ${q.options[n].replace(/\.$/, '')}`).join(', ') || 'no option', problem: a.problem };
   });
 }
 

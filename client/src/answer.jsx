@@ -14,7 +14,7 @@ export const rightText = (q) => (q.kind === 'number' ? numberText(q.key) : right
 
 /** The text of a question. `Code` between backticks and blocks between ``` keep their shape; the rest stays as typed. */
 export function Rich({ text }) {
-  return <span className="rich">{text.split(/(```[\s\S]*?```|`[^`\n]+`)/).map((p, i) => (i % 2 === 0 ? p : p.startsWith('```') ? <code key={i} className="block">{p.slice(3, -3).replace(/^\w*\n/, '').replace(/\n$/, '')}</code> : <code key={i}>{p.slice(1, -1)}</code>))}</span>;
+  return <span className="rich">{text.split(/(?:\n\s*)?(```[\s\S]*?```)(?:\s*\n)?|(`[^`\n]+`)/).filter((p) => p !== undefined).map((p, i) => (i % 2 === 0 ? p : p.startsWith('```') ? <code key={i} className="block">{p.slice(3, -3).replace(/^\w*\n/, '').replace(/\n$/, '')}</code> : <code key={i}>{p.slice(1, -1)}</code>))}</span>;
 }
 /** One line of a question for lists: the same text without the marks around code. */
 export const plain = (text) => text.replace(/```\w*\n?/g, ' ').replaceAll('`', '').replace(/\s+/g, ' ').trim();

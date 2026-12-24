@@ -29,7 +29,7 @@ test('each kind of question is checked and brought into shape', () => {
 });
 test('topics share a paper evenly, and a long paper is split over requests', () => {
   const parts = share(20, ['a', 'b', 'c']);
-  assert.deepEqual([parts.map((p) => p.length), share(5, ['a']).map((p) => p.length), share(100, ['a']).map((p) => p.length)], [[4, 4, 4, 4, 4], [3, 2], Array(10).fill(10)]); const all = parts.flat();
+  assert.deepEqual([parts.map((p) => p.length), share(10, ['a']).map((p) => p.length), share(100, ['a']).map((p) => p.length)], [[4, 4, 4, 4, 4], [3, 2, 3, 2], Array(10).fill(10)]); const all = parts.flat();
   assert.deepEqual(['a', 'b', 'c'].map((x) => all.filter((y) => y === x).length), [7, 7, 6]);
   assert.deepEqual(share(2, ['a', 'b', 'c']).flat().length, 2);
 });
@@ -54,6 +54,10 @@ test('the first questions arrive while the rest is still being written', async (
   assert.equal(r.status, 201); assert.ok(lines.length >= 7, `${lines.length} parts`); assert.deepEqual([last.done, last.created, last.requested], [true, 30, 30]);
   assert.equal(new Set(lines.flatMap((l) => l.questions.map((q) => q.id))).size, 30); assert.ok(lines[0].questions.every((q) => q.topic === 'Transactions' && q.status === 'pending'));
   assert.equal((await teacher.post(`/courses/${course.id}/questions/generate`, { ...body, count: 101 }, { accept: 'application/x-ndjson' })).status, 400);
+});
+test('a model that is busy for a moment is asked once more', async () => {
+  let n = 0; answer = () => (++n === 1 ? { status: 503 } : { answers: [{ n: 1, correct: [1], problem: '' }] });
+  const r = await ai('check', { questions: [one] }); assert.equal(r.status, 200, r.raw); assert.equal(n, 2); assert.equal(r.data.results[0].agrees, true);
 });
 test('each part of a long manual gets the pages that speak of its topic', () => {
   const page = (w, k) => `${w} number ${k}. `.repeat(200), book = Array.from({ length: 40 }, (_, k) => page(k === 31 ? 'Deadlock' : k < 20 ? 'Index' : 'Backup', k)).join('');

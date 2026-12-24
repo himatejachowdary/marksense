@@ -39,8 +39,20 @@ export function wakeAi() {
   woken = Date.now(); fetch(base.replace(/relay$/, 'health'), { signal: AbortSignal.timeout(100_000) }).catch(() => { woken = 0; });
 }
 
-/** Asks each model in turn, and waits for each at most `within`. Answers with the text and the name of the model that wrote it. */
-export async function chat(messages, { json = false, within = 45_000 } = {}) {
+/**
+ * Asks each model in turn, and waits for each at most `within`. Answers with the text and the name of the model that wrote it.
+ * Free models are often busy for a second or two, so when all of them were, they are asked once more.
+ */
+export async function chat(messages, how = {}) {
+  const from = Date.now();
+  try { return await askModels(messages, how); }
+  catch (e) {
+    if (!e.busy || config().relayed || Date.now() - from > 25_000) throw e; // the main server has tried twice already
+    await new Promise((r) => setTimeout(r, 1500));
+    return askModels(messages, how);
+  }
+}
+async function askModels(messages, { json = false, within = 45_000 }) {
   const { base, key, models, google, relayed } = config(), until = Date.now() + 75_000;
   let error;
   for (const model of models) for (const strict of json ? [true, false] : [false]) {
@@ -59,6 +71,7 @@ export async function chat(messages, { json = false, within = 45_000 } = {}) {
         error = new Error(`${model} returned an empty message`); break;
       }
       error = new Error(`AI provider answered ${res.status} for ${model}: ${(await res.text()).replaceAll(key, '…').slice(0, 200)}`);
+      error.busy = res.status === 429 || res.status >= 500;
       if (res.status !== 400) break; // only a refused setting is worth a second try with the same model
     } catch (e) { error = e; break; }
   }
