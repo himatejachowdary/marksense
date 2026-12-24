@@ -112,7 +112,7 @@ ${wish ? `The teacher also asks: ${wish}\n` : ''}${twin && !more ? `Others write
       let drafts, by;
       for (let attempt = 1; !drafts; attempt++) {
         try {
-          const got = await chat([{ role: 'system', content: system }, { role: 'user', content: user }], { json: true, within: 20_000 + 2000 * slots.length });
+          const got = await chat([{ role: 'system', content: system }, { role: 'user', content: user }], { json: true, within: 20_000 + 2000 * slots.length, soon: 7000 + 700 * slots.length });
           const usable = parseDrafts(got.text, { sourceText, count: slots.length, topics: per.map(([t]) => t), level }).filter((d) => !seen.has(norm(d.question)));
           if (!usable.length) throw new Error('no usable questions in the reply');
           drafts = usable; by = got.model;
@@ -248,11 +248,11 @@ const Notes = z.object({ misunderstood: listOf(z.object({ idea: z.string().trim(
 /** Reads how a class answered, question by question. It gets numbers and no names. */
 export async function readResults({ course, title, students, average, items }) {
   const system = `You help a college teacher read the results of a test. Reply with one JSON object: {"misunderstood":[{"idea":string,"seen":string,"teach":string}],"unclear":[{"n":number,"why":string}],"next":string}
-- misunderstood: up to four ideas the class got wrong, most important first. idea names the misunderstanding in one sentence. seen says which question numbers and which wrong answers show it, with the counts. teach says how to clear it up in the next lesson, concretely.
+- misunderstood: up to four ideas the class got wrong, most important first. idea names the misunderstanding in one sentence. seen says in which question, by its number, how many students chose which wrong answer. Name the answer by its letter and its words. teach says how to clear it up in the next lesson, concretely.
 - unclear: questions whose wording or answer key could be the reason, not the class. Only when the numbers or the text show it. Often this list is empty.
 - next: two sentences on what to do in the next lesson.
 - Use only the numbers given. Plain words, no markdown. ${TRUST.replace('It is', 'The questions are')}`;
-  const line = (q, i) => { const p = Math.round((100 * q.right_count) / q.answered_by); return `Question ${i + 1} (${q.topic}, ${q.difficulty}): ${p}% right of ${q.answered_by}, ${q.skipped} left it empty\n${show(q, true)}\n${q.kind === 'number' ? `Numbers written: ${q.numbers.slice(0, 6).map(([x, k]) => `${x} (${k} times)`).join(', ')}` : `Chosen: ${q.picks.map((k, n) => `option ${n}: ${k} times`).join(', ')}`}`; };
+  const line = (q, i) => { const p = Math.round((100 * q.right_count) / q.answered_by); return `Question ${i + 1} (${q.topic}, ${q.difficulty}): ${p}% right of ${q.answered_by}, ${q.skipped} left it empty\n${q.text}${q.options.map((o, n) => `\n  ${LETTERS[n]}: ${o}`).join('')}\nRight answer: ${answerText(q)}\n${q.kind === 'number' ? `Numbers written: ${q.numbers.slice(0, 6).map(([x, k]) => `${x} (${k} times)`).join(', ')}` : `Chosen: ${q.picks.map((k, n) => `${LETTERS[n]}: ${k} times`).join(', ')}`}`; };
   try {
     const { text, model } = await chat([{ role: 'system', content: system }, { role: 'user', content: `Course: ${course}\nTest: ${title}\n${students} students, average ${average}%\n\n${items.map(line).join('\n\n').slice(0, reads())}` }], { json: true });
     const r = Notes.parse(jsonIn(text));

@@ -40,8 +40,9 @@ export function wakeAi() {
 }
 
 /**
- * Asks each model in turn, and waits for each at most `within`. Answers with the text and the name of the model that wrote it.
- * Free models are often busy for a second or two, so when all of them were, they are asked once more.
+ * Asks the first model. When it refuses, or has not answered after `soon`, the next one is asked as well, and the first answer
+ * counts: a free model that is overloaded can hang for a minute. When all of them are busy, they are asked once more.
+ * Answers with the text and the name of the model that wrote it.
  */
 export async function chat(messages, how = {}) {
   const from = Date.now();
@@ -52,28 +53,40 @@ export async function chat(messages, how = {}) {
     return askModels(messages, how);
   }
 }
-async function askModels(messages, { json = false, within = 45_000 }) {
-  const { base, key, models, google, relayed } = config(), until = Date.now() + 75_000;
-  let error;
-  for (const model of models) for (const strict of json ? [true, false] : [false]) {
-    const left = until - Date.now();
-    if (left < 3000) throw error ?? new Error('AI provider was too slow');
-    try {
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-        body: JSON.stringify({ model, messages, ...(google && { reasoning_effort: 'low' }), ...(strict && { response_format: { type: 'json_object' } }) }),
-        signal: AbortSignal.timeout(Math.min(left, relayed ? 70_000 : within)), // the main server may have to wake up first
+function askModels(messages, { json = false, within = 45_000, soon = 9000 }) {
+  const { models } = config(), answered = new AbortController();
+  return new Promise((resolve, reject) => {
+    let next = 0, running = 0, timer, busy = false;
+    const start = () => {
+      clearTimeout(timer);
+      const model = models[next++]; running++;
+      if (next < models.length) timer = setTimeout(start, soon);
+      askOne(model, messages, json, within, answered.signal).then((r) => { clearTimeout(timer); resolve(r); answered.abort(); }, (e) => {
+        running--; busy ||= Boolean(e.busy);
+        if (answered.signal.aborted) return;
+        if (next < models.length) start(); else if (!running) reject(Object.assign(e, { busy }));
       });
-      if (res.ok) {
-        const data = await res.json(), text = data.choices?.[0]?.message?.content;
-        if (text) return { text, model: (relayed && data.model) || model };
-        error = new Error(`${model} returned an empty message`); break;
-      }
-      error = new Error(`AI provider answered ${res.status} for ${model}: ${(await res.text()).replaceAll(key, '…').slice(0, 200)}`);
-      error.busy = res.status === 429 || res.status >= 500;
-      if (res.status !== 400) break; // only a refused setting is worth a second try with the same model
-    } catch (e) { error = e; break; }
+    };
+    start();
+  });
+}
+async function askOne(model, messages, json, within, stop) {
+  const { base, key, google, relayed } = config();
+  let error;
+  for (const strict of json ? [true, false] : [false]) {
+    const res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, messages, ...(google && { reasoning_effort: 'low' }), ...(strict && { response_format: { type: 'json_object' } }) }),
+      signal: AbortSignal.any([stop, AbortSignal.timeout(relayed ? 70_000 : within)]), // the main server may have to wake up first
+    });
+    if (res.ok) {
+      const data = await res.json(), text = data.choices?.[0]?.message?.content;
+      if (text) return { text, model: (relayed && data.model) || model };
+      throw new Error(`${model} returned an empty message`);
+    }
+    error = Object.assign(new Error(`AI provider answered ${res.status} for ${model}: ${(await res.text()).replaceAll(key, '…').slice(0, 200)}`), { busy: res.status === 429 || res.status >= 500 });
+    if (res.status !== 400) break; // only a refused setting is worth a second try with the same model
   }
   throw error;
 }

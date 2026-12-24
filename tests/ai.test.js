@@ -59,6 +59,16 @@ test('a model that is busy for a moment is asked once more', async () => {
   let n = 0; answer = () => (++n === 1 ? { status: 503 } : { answers: [{ n: 1, correct: [1], problem: '' }] });
   const r = await ai('check', { questions: [one] }); assert.equal(r.status, 200, r.raw); assert.equal(n, 2); assert.equal(r.data.results[0].agrees, true);
 });
+test('a model that hangs does not hold up anybody: the next one is asked too, and the first answer counts', async () => {
+  const { chat } = await import('../server/ai.js'), kept = { ...process.env }, seen = [], dropped = Promise.withResolvers();
+  const s = http.createServer((q, r) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { const { model } = JSON.parse(b); seen.push(model); if (model === 'hangs') r.on('close', dropped.resolve); else r.end(JSON.stringify({ choices: [{ message: { content: 'hello' } }] })); }); });
+  await new Promise((r) => s.listen(0, r));
+  try {
+    Object.assign(process.env, { AI_BASE_URL: `http://localhost:${s.address().port}`, AI_MODEL: 'hangs,quick' });
+    const r = await chat([{ role: 'user', content: 'x' }], { soon: 60 });
+    assert.deepEqual([r.text, r.model, seen], ['hello', 'quick', ['hangs', 'quick']]); await dropped.promise; // nobody waits for the first one any more
+  } finally { Object.assign(process.env, kept); s.closeAllConnections(); s.close(); }
+});
 test('each part of a long manual gets the pages that speak of its topic', () => {
   const page = (w, k) => `${w} number ${k}. `.repeat(200), book = Array.from({ length: 40 }, (_, k) => page(k === 31 ? 'Deadlock' : k < 20 ? 'Index' : 'Backup', k)).join('');
   const part = piecesFor(book, ['Deadlocks']); assert.ok(part.length < 40_000 && part.includes('Deadlock number 31'));
