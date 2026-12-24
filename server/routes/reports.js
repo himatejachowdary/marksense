@@ -13,6 +13,7 @@ import {
   studentBasics,
   studyOf,
   topicMastery,
+  WEAK_BELOW,
 } from '../analytics.js';
 import { matchesFor } from '../alike.js';
 import { checkPapers, flagged } from '../integrity.js';
@@ -117,7 +118,7 @@ r.get('/teach/dashboard', staff, async (req, res) => {
             join topics tp on tp.id=ts.topic_id
             group by 1,2,tp.id
           ) x
-          where pct < 50
+          where pct < ${WEAK_BELOW}
           group by student_id, course_id
         ) w
         join users u on u.id=w.student_id and u.active
@@ -475,7 +476,7 @@ r.get('/reports/students', staff, async (req, res) => {
             where ts.student_id=u.id
               and ts.course_id in (select e.course_id from enrollments e where e.student_id=u.id)
             group by ts.topic_id
-            having 100.0*sum(earned)/sum(marks) < 50
+            having 100.0*sum(earned)/sum(marks) < ${WEAK_BELOW}
           ) w
         ) as weak,
         (
