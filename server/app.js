@@ -32,7 +32,7 @@ app.use('/api', (req, res, next) => {
   if (!WEB || req.get('origin') !== WEB) return next();
   res.set({ 'Access-Control-Allow-Origin': WEB, Vary: 'Origin', 'Access-Control-Expose-Headers': 'X-Session' });
   if (req.method !== 'OPTIONS') return next();
-  res.set({ 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Max-Age': '7200' }).status(204).end();
+  res.set({ 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE', 'Access-Control-Allow-Headers': 'authorization, content-type, x-device', 'Access-Control-Max-Age': '7200' }).status(204).end();
 });
 app.use('/api', (req, _res, next) => { if (!['GET', 'HEAD'].includes(req.method) && req.get('sec-fetch-site') === 'cross-site' && !(WEB && req.get('origin') === WEB)) fail(403, 'This request came from another site.'); next(); });
 app.use(express.json({ limit: '400kb' }));

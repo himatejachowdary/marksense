@@ -10,6 +10,8 @@ Built for the DIGIT IT internship technical assignment, December 2026.
 
 ## Test accounts
 
+These people belong to the sample college, which a fresh copy fills in by itself: start it as described under *Run it on your computer* and sign in there. https://marksense.web.app holds a real college, so it has no sample people and these accounts do not work on it.
+
 The password for all of them is `Marksense#2026`.
 
 | Role | Email |
@@ -290,10 +292,10 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 - Because ten wrong tries close an address, somebody could keep a known address closed on purpose. Demo accounts are exempt.
 - The limit on requests per network is kept in memory, so it applies per server instance.
 - The built-in local database takes one program at a time. A second start stops with a message instead of damaging the data.
-- Demo accounts are shared. The demo admin cannot reach real people, but it still sees all courses and reports. For real classes, start with `SEED_DEMO=false`.
+- Demo accounts are shared. The demo admin cannot reach real people, but it still sees all courses and reports. For real classes, start with `SEED_DEMO=false`. `SEED_DEMO=remove` takes the sample college out of a database that is already in use and keeps real people and their work.
 - The policies have not been reviewed by a lawyer, and people under 18 cannot be given real accounts, because parental permission cannot be verified.
 - Brevo's free plan limits how many emails go out each day. New timetable entries, polls and materials are shown in the app only.
-- The free server sleeps when nobody visits, so the first page after a pause can take about a minute.
+- The free server sleeps when nobody visits and needs up to a minute to start. The website does not wait for it: the starting page opens at once, and a signed-in person sees the pages they saw last, with a note that new numbers are on their way. Signing in and every change do wait. To make that possible the browser keeps a copy of the overview pages for a week, until the person signs out.
 - Emails can land in spam, because the free setup has no sending domain of its own.
 - Deactivating or erasing somebody ends their access here, but their sign-in record in Firebase has to be deleted in the Firebase console.
 - The sample test on the starting page is marked in the browser. The real tests never are.

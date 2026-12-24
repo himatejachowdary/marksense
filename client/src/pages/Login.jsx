@@ -54,7 +54,7 @@ export default function Login({ onLogin }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e, again) => {
     e.preventDefault(); setBusy(true); setError('');
-    try { return onLogin(await post('/auth/login', { email: f.email, password: f.password, remember: f.remember, consent: step === 'consent', ...(step === 'code' && !again && { code: f.code }), ...await proof(config, 'login') })); }
+    try { return onLogin(await post('/auth/login', { email: f.email, password: f.password, remember: f.remember, consent: step === 'consent', ...(step === 'code' && !again && { code: f.code }), ...await proof(config, 'login') }, { twice: true })); }
     catch (x) { if (x.need === 'code' && x.status === 428) setSent(/sent/.test(x.message) ? x.message : null); if (x.need && x.need !== step) go(x.need); if (x.status !== 428) setError(x.message); }
     setBusy(false);
   };

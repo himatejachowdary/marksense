@@ -17,6 +17,9 @@ services:
         value: https://marksense.web.app
       - key: FIRESTORE
         value: "on"
+      # Takes the sample college out once and never puts it back. Real people and their work stay.
+      - key: SEED_DEMO
+        value: remove
       - key: FIREBASE_PROJECT_ID
         value: rollbook-12232132
       - key: FIREBASE_DATABASE_URL

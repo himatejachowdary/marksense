@@ -1,5 +1,6 @@
 import { Component, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { useServer } from '../api.js';
 import { Logo } from '../session.jsx';
 
 // Every page for when something is missing or went wrong, in one place.
@@ -21,6 +22,12 @@ export function Oops({ kind = 404, children, full }) {
 const REAL = /^\/(courses|classes|assignments|materials|tests|progress|exam|results|practice|review|assessments|papers|reports|people|departments|manage-courses|activity|bin|system|notifications|calendar|account|doubts|login)(\/|$)/;
 export const exists = (path) => REAL.test(path);
 
+/** Every address without a page of its own: the sign-in page for visitors, 403 for another role, 404 for a wrong address. */
+export function Elsewhere({ login }) {
+  const known = exists(useLocation().pathname);
+  return login ? (known ? login : <Oops full />) : <Oops kind={known ? 403 : 404} />;
+}
+
 /** A mistake while drawing a page must not leave a white screen. */
 export class Safety extends Component {
   state = { broken: false };
@@ -31,8 +38,13 @@ export class Safety extends Component {
     return <Oops kind={500} full={this.props.full}><button type="button" className="btn primary" onClick={() => window.location.reload()}>Load the page again</button><a className="btn" href="/">Go to the start page</a></Oops>;
   }
 }
+/** Says in one line why nothing new arrives: no connection, or a server that is just starting. */
 export function OfflineBar() {
-  const [off, setOff] = useState(!navigator.onLine);
+  const [off, setOff] = useState(!navigator.onLine), server = useServer();
   useEffect(() => { const look = () => setOff(!navigator.onLine); window.addEventListener('online', look); window.addEventListener('offline', look); return () => { window.removeEventListener('online', look); window.removeEventListener('offline', look); }; }, []);
-  return off ? <p className="offline-bar no-print" role="status">You are offline. This page shows what was loaded before.</p> : null;
+  const again = () => window.dispatchEvent(new CustomEvent('live', { detail: { kind: 'refresh' } }));
+  if (off) return <p className="offline-bar no-print" role="status">You are offline. This page shows what was loaded before.</p>;
+  if (server === 'waking') return <p className="offline-bar waiting no-print" role="status"><span className="spin" aria-hidden="true" /><span><b>The server is starting.</b> This takes up to a minute. Look around meanwhile, new numbers appear by themselves.</span></p>;
+  if (server === 'down') return <p className="offline-bar no-print" role="status">The server does not answer at the moment. <button type="button" className="link-btn" onClick={again}>Try again</button></p>;
+  return null;
 }

@@ -238,7 +238,8 @@ export async function removeOldDemo(c) {
 /**
  * SEED_DEMO=remove: takes the whole sample college out, for a database that real people already use. Demo people go, and
  * everybody whom the demo admin added; the sample courses go with all their content, also what real people did in them.
- * Real people, their own courses and their departments stay, and so does a sample course that a real person teaches by now.
+ * Real people, their own courses and their departments stay. A sample course that a real person teaches by now, or has made
+ * questions for, stays too, but only with what real people put into it.
  * Once no demo people are left it does nothing, so a course added later may use any code.
  */
 export async function removeDemo(c) {
@@ -248,12 +249,24 @@ export async function removeDemo(c) {
   const run = (sql) => c.query(sql);
   await run('create temp table gone_people on commit drop as select id from users where demo');
   await q(`create temp table gone_courses on commit drop as select k.id from courses k where code = any($2) and $1::text[] is not null
-    and not exists (select 1 from users u where not u.demo and (u.id = k.instructor_id or u.id in (select instructor_id from batches where course_id = k.id)))`);
-  const P = '(select id from gone_people)', C = '(select id from gone_courses)';
+    and not exists (select 1 from users u where not u.demo and (u.id = k.instructor_id or u.id in (select instructor_id from batches where course_id = k.id) or u.id in (select created_by from questions where course_id = k.id)))`);
+  await q(`create temp table used_courses on commit drop as select id, title from courses where code = any($2) and $1::text[] is not null and id not in (select id from gone_courses)`);
+  const P = '(select id from gone_people)', C = '(select id from gone_courses)', U = '(select id from used_courses)';
   await run(`delete from attempts where student_id in ${P} or assessment_id in (select id from assessments where course_id in ${C})`);
   await run(`delete from assessments where course_id in ${C}`);
   await run(`delete from questions where course_id in ${C}`);
   await run(`delete from courses where id in ${C}`);
+  // The sample part of the courses that stay. Sample assessments and notes are known by their titles.
+  const papers = "(select id from assessments a where exists (select 1 from used_courses u where u.id = a.course_id and a.title in (u.title || ': Unit Test 1', u.title || ': Unit Test 2', u.title || ': Revision Test', u.title || ': Mid-term')))";
+  await run(`delete from attempts where assessment_id in ${papers}`);
+  await run(`delete from assessments where id in ${papers}`);
+  for (const t of ['assignments', 'polls', 'class_sessions']) await run(`delete from ${t} where course_id in ${U} and created_by in ${P}`);
+  for (const t of ['announcements', 'doubts']) await run(`delete from ${t} where course_id in ${U} and author_id in ${P}`);
+  await c.query(`delete from materials where course_id in ${U} and title = any($1)`, [COURSES.flatMap((k) => k.topics.map((t) => `${t.name}: lecture notes`))]);
+  await run(`delete from questions x where course_id in ${U} and created_by in ${P} and not exists (select 1 from assessment_questions where question_id = x.id)`);
+  await run(`delete from batches b where course_id in ${U} and instructor_id in ${P} and not exists (select 1 from enrollments where batch_id = b.id and student_id not in ${P})
+    and not exists (select 1 from assignments where batch_id = b.id) and not exists (select 1 from class_sessions where batch_id = b.id) and not exists (select 1 from polls where batch_id = b.id) and not exists (select 1 from assessment_batches where batch_id = b.id)`);
+  await c.query(`delete from topics t where course_id in ${U} and name = any($1) and not exists (select 1 from questions where topic_id = t.id) and not exists (select 1 from assignments where topic_id = t.id) and not exists (select 1 from materials where topic_id = t.id)`, [COURSES.flatMap((k) => k.topics.map((t) => t.name))]);
   await run(`update questions set created_by = case when created_by in ${P} then null else created_by end, reviewed_by = case when reviewed_by in ${P} then null else reviewed_by end where created_by in ${P} or reviewed_by in ${P}`);
   await run(`update courses set instructor_id = null where instructor_id in ${P}`);
   await run(`delete from activity where user_id in ${P} or (user_id is null and action = 'system')`);

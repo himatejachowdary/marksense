@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -65,7 +66,12 @@ test('the website at the other address gets its session in a header; nobody else
   assert.equal(bad.status, 403); assert.equal(bad.headers.get('x-session'), null); assert.equal(bad.headers.get('access-control-allow-origin'), null);
   const auth = { authorization: `Bearer ${token}`, origin: WEB };
   assert.equal((await fetch(`${t.base}/auth/me`, { headers: auth })).status, 200);
-  assert.equal((await fetch(`${t.base}/auth/me`, { method: 'OPTIONS', headers: { origin: WEB } })).status, 204);
+  // A header that the website sends and the server does not name here is stopped by the browser: the page would never open.
+  const asks = await fetch(`${t.base}/auth/me`, { method: 'OPTIONS', headers: { origin: WEB } }), allowed = asks.headers.get('access-control-allow-headers').split(', ');
+  assert.equal(asks.status, 204);
+  const src = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? src(`${dir}/${f.name}`) : /\.jsx?$/.test(f.name) ? [fs.readFileSync(`${dir}/${f.name}`, 'utf8')] : []));
+  const sent = [...new Set(src('client/src').join('\n').match(/['"]x-[a-z-]+['"]\s*:/g).map((x) => x.replace(/['":\s]/g, '')))];
+  assert.ok(sent.includes('x-device')); for (const h of sent) assert.ok(allowed.includes(h), `${h} is not allowed for the website`);
   assert.equal((await fetch(`${t.base}/auth/me?ticket=${token}`)).status, 401, 'a session never works from an address');
   const ticket = async (path) => (await (await fetch(`${t.base}/ticket`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ path }) })).json()).ticket;
   const live = await fetch(`${t.base}/live?ticket=${await ticket('/api/live')}`, { headers: { origin: 'https://site.example' } });

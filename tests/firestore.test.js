@@ -129,16 +129,28 @@ test('taking the sample college out keeps real people and their courses', async 
   const seat = await one("insert into batches (course_id, name, section_id, instructor_id) values ($1,'Alpha',$2,$3) returning id", [net.id, alpha.id, ria.id]);
   await db.many("insert into enrollments (course_id, student_id, batch_id) select $1, id, $2 from users where demo and section_id=$3 on conflict do nothing returning course_id", [net.id, seat.id, alpha.id]);
   await one("insert into assignments (course_id, title, body, max_marks, due_at, created_by) values ($1,'Kept work','Do it.',10,now() + interval '1 day',$2) returning id", [net.id, ria.id]);
+  // The admin handed two sections of a sample course, tests and classes included, from the sample teacher to the real one, and added a section.
+  const os = await one("select id from courses where code='DS302'");
+  assert.equal((await db.many("update batches b set instructor_id=$2 from sections s where s.id=b.section_id and s.name in ('Alpha','Beta') and b.course_id=$1 returning b.id", [os.id, ria.id])).length, 2);
+  await one("insert into sections (department_id, name, year) select id, 'ALPHA', 1 from departments where code='DS' returning id");
+  // The real admin made one question for another sample course, which nobody real teaches.
+  const py = await one("select k.id, t.id as topic from courses k join topics t on t.course_id=k.id and t.name='Data Types' where k.code='DS210'");
+  const mine = await one(`insert into questions (course_id, topic_id, text, options, correct, difficulty, created_by) values ($1,$2,'My own question?','["a","b","c","d"]',1,'easy',$3) returning id`, [py.id, py.topic, boss.id]);
   process.env.SEED_DEMO = 'remove';
   try {
     await db.close(); await db.init();
     assert.deepEqual({ ...(await one("select (select count(*)::int from users where demo) as demo, (select array_agg(code order by code) from courses) as courses, (select array_agg(code order by code) from departments) as departments, (select count(*)::int from attempts) as attempts, (select count(*)::int from questions) as questions, (select count(*)::int from enrollments) as seats, (select count(*)::int from activity where detail='kept') as log")) },
-      { demo: 0, courses: ['DS320', 'PHY1'], departments: ['DS', 'IT', 'PHY'], attempts: 0, questions: 0, seats: 2, log: 1 });
+      { demo: 0, courses: ['DS210', 'DS302', 'DS320', 'PHY1'], departments: ['DS', 'IT', 'PHY'], attempts: 0, questions: 1, seats: 4, log: 1 });
     assert.equal((await one('select instructor_id from courses where id=$1', [own.id])).instructor_id, null);
-    assert.deepEqual(await one("select b.instructor_id, k.description, (select count(*)::int from assignments where course_id=k.id) as work, (select string_agg(name, ',') from sections) as sections from batches b join courses k on k.id=b.course_id where k.id=$1", [net.id]),
-      { instructor_id: ria.id, description: '', work: 1, sections: 'Alpha' });
+    assert.deepEqual(await one("select b.instructor_id, k.description, (select count(*)::int from assignments where course_id=k.id) as work, (select string_agg(name, ',' order by name collate \"C\") from sections) as sections from batches b join courses k on k.id=b.course_id where k.id=$1", [net.id]),
+      { instructor_id: ria.id, description: '', work: 1, sections: 'ALPHA,Alpha,Beta' });
+    assert.deepEqual(await one("select (select string_agg(name, ',' order by name) from batches where course_id=$1 and instructor_id=$2) as hers, (select count(*)::int from batches where course_id=$1) as sections, (select count(*)::int from assessments where course_id=$1) as papers, (select count(*)::int from questions where course_id=$1) as questions", [os.id, ria.id]),
+      { hers: 'Alpha,Beta', sections: 2, papers: 0, questions: 0 });
     assert.ok(docs.size < 60, `${docs.size} documents left`);
     assert.ok(![...docs.values()].some((d) => JSON.stringify(d.fields).includes('@marksense.test')), 'nothing left in Firestore');
+    assert.deepEqual(await one(`select (select array_agg(id) from questions) as questions, (select array_agg(name) from topics where course_id=$1) as topics, (select count(*)::int from materials) as notes, (select count(*)::int from assessments) as papers,
+      (select count(*)::int from batches where course_id=$1) as sections, (select count(*)::int from assignments) as work, (select count(*)::int from announcements) + (select count(*)::int from polls) + (select count(*)::int from doubts) + (select count(*)::int from class_sessions) as other`, [py.id]),
+      { questions: [mine.id], topics: ['Data Types'], notes: 0, papers: 0, sections: 0, work: 1, other: 0 });
     const later = await one("insert into courses (code, title) values ('DS301','Added later, no teacher yet') returning id"); await store.save();
     const was = await everything(); await db.close(); await db.init();
     assert.ok(await one('select 1 as x from courses where id=$1', [later.id]), 'a later start removes nothing');

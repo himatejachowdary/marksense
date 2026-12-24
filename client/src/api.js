@@ -1,29 +1,88 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 // The website can live at another address than the API (Firebase Hosting and Render). VITE_API_URL is set in that build only.
 // There the session is kept here and sent as a header; everywhere else it is a cookie that scripts cannot read.
 const AWAY = import.meta.env.VITE_API_URL?.replace(/\/$/, '') ?? '';
-const session = () => (AWAY ? localStorage.getItem('session') : null);
-export const forget = () => localStorage.removeItem('session');
+/** The session, unless its time is over: then nobody has to wait for the server to hear that. */
+const session = () => {
+  const t = AWAY ? localStorage.getItem('session') : null;
+  try { if (t && JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000 < Date.now()) { forget(); return null; } } catch { /* the server decides */ }
+  return t;
+};
 export const apart = Boolean(AWAY);
-/** A visitor who is not signed in need not wait for a server that sleeps. This only wakes it up, in the background. */
-export const stranger = () => { if (!AWAY || session()) return false; fetch(`${AWAY}/api/health`, { mode: 'no-cors' }).catch(() => {}); return true; };
 
-export async function api(path, { method = 'GET', body, headers } = {}) {
-  const form = body instanceof FormData;
+// ---- what this browser saw last ----
+// The start pages are kept here, so that they open at once, also while the server is still asleep. The new answer replaces them.
+// Signing out deletes it all. Papers, answers and lists of people are never kept.
+const KEEP = /^\/(me\/(dashboard|tests|calendar|notifications)|today|teach\/dashboard|courses\?search=|courses|classes|assessments|admin\/overview\?department=|admin\/departments|auth\/config)$/;
+const WEEK = 7 * 864e5;
+function recall(path) {
+  if (!path || !KEEP.test(path)) return null;
+  try { const x = JSON.parse(localStorage.getItem(`seen ${path}`)); return x && Date.now() - x.at < WEEK ? x.data : null; } catch { return null; }
+}
+function keep(path, data) {
+  if (!KEEP.test(path) || !lastUser()) return;
+  try { localStorage.setItem(`seen ${path}`, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full or switched off */ }
+}
+export const lastUser = () => { try { return JSON.parse(localStorage.getItem('who')); } catch { return null; } };
+export const keepUser = (u) => { try { if (lastUser()?.id !== u.id) forgetSeen(); localStorage.setItem('who', JSON.stringify(u)); } catch { /* as above */ } };
+function forgetSeen() { for (const k of Object.keys(localStorage)) if (k === 'who' || k.startsWith('seen ')) localStorage.removeItem(k); }
+export const forget = () => { localStorage.removeItem('session'); forgetSeen(); };
+
+// ---- a server that sleeps ----
+// The free server stops after a quiet quarter of an hour and needs up to a minute to start. No page waits for it. Requests wait
+// here until it answers, so none is lost and no change is sent twice.
+let heard = 0, waking = null, server = 'awake'; // awake, waking, down
+const listeners = new Set();
+const now = (state) => { if (server !== state) { server = state; listeners.forEach((f) => f()); } };
+export const useServer = () => useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => server);
+const unreachable = () => Object.assign(new Error('Cannot reach the server. Check your connection and try again.'), { offline: true });
+export function wake() {
+  if (!AWAY || Date.now() - heard < 10 * 60_000) return Promise.resolve();
+  if (!navigator.onLine) return Promise.reject(unreachable());
+  waking ??= (async () => {
+    let gone = 0;
+    const slow = setTimeout(() => now('waking'), 1500), end = Date.now() + 150_000;
+    try {
+      for (;;) {
+        const res = await fetch(`${AWAY}/api/health`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) }).catch(() => null);
+        if (res && res.status < 500) { heard = Date.now(); return now('awake'); }
+        // Asleep, or is this device offline? The host answers for a sleeping server, but without the header that lets us read it.
+        // Our own answer cannot be read this way either, so only the second time in a row counts.
+        gone = !res && !(await fetch(`${AWAY}/api/health`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(20_000) }).then(() => true, (e) => e.name === 'TimeoutError')) ? gone + 1 : 0;
+        if (gone === 2) { now('awake'); throw unreachable(); }
+        if (Date.now() > end) { now('down'); throw unreachable(); }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    } finally { clearTimeout(slow); waking = null; }
+  })();
+  return waking;
+}
+/** A visitor who is not signed in need not wait for a server that sleeps. This only wakes it up, in the background. */
+export const stranger = () => { if (!AWAY || session()) return false; wake().catch(() => {}); return true; };
+
+/** twice: this change may be sent again when no answer came, because doing it two times does no harm. */
+export async function api(path, { method = 'GET', body, headers, twice = method === 'GET' } = {}) {
+  const form = body instanceof FormData, mine = session();
   let res;
   try {
-    res = await fetch(`${AWAY}/api${path}`, { method, body: form ? body : body && JSON.stringify(body), headers: { ...(body && !form && { 'content-type': 'application/json' }), ...(session() && { authorization: `Bearer ${session()}` }), ...headers } });
-    const fresh = AWAY && res.headers.get('x-session'); if (fresh) localStorage.setItem('session', fresh);
-  } catch {
-    throw Object.assign(new Error('Cannot reach the server. Check your connection and try again.'), { offline: true });
-  }
+    for (let again = 0; ; again++) {
+      await wake();
+      res = await fetch(`${AWAY}/api${path}`, { method, body: form ? body : body && JSON.stringify(body), headers: { ...(body && !form && { 'content-type': 'application/json' }), ...(mine && { authorization: `Bearer ${mine}` }), ...headers } }).catch((e) => { if (!AWAY || again === 3 || !twice) throw e; });
+      // Nothing back: it fell asleep or was replaced by a new version in this very moment. Reading again is harmless; most changes are not repeated.
+      if (res && (!AWAY || again === 3 || !twice || ![502, 503, 504].includes(res.status))) break;
+      heard = 0; await new Promise((r) => setTimeout(r, 500 * again));
+    }
+    if (res.status < 500) heard = Date.now();
+    const fresh = AWAY && res.headers.get('x-session'); if (fresh && session() === mine) localStorage.setItem('session', fresh);
+  } catch { heard = 0; throw unreachable(); }
   const data = await res.json().catch(() => null);
   if (method !== 'GET') epoch++;
   if (!res.ok) {
-    if (res.status === 401 && path !== '/auth/me' && path !== '/auth/login') window.dispatchEvent(new CustomEvent('session-ended', { detail: data?.need }));
+    if (res.status === 401 && path !== '/auth/me' && path !== '/auth/login' && session() === mine) window.dispatchEvent(new CustomEvent('session-ended', { detail: data?.need }));
     throw Object.assign(new Error(data?.error || 'The server did not answer properly. Please try again.'), { status: res.status, need: data?.need });
   }
+  if (method === 'GET') keep(path, data);
   return data;
 }
 // Several parts of a page often ask for the same thing in the same moment. They share one request, but never one that
@@ -46,16 +105,16 @@ if (AWAY) document.addEventListener('click', async (e) => {
   try { const { ticket } = await api('/ticket', { method: 'POST', body: { path } }); page.location.href = `${AWAY}${path}${path.includes('?') ? '&' : '?'}ticket=${ticket}`; }
   catch { if (page !== window) page.close(); }
 });
-export const post = (p, body = {}) => api(p, { method: 'POST', body });
+export const post = (p, body = {}, more) => api(p, { method: 'POST', body, ...more });
 
 /**
  * Loads a path and ignores answers that arrive after the path has changed.
  * It asks again when live.jsx hears that something changed, while the old data stays on screen.
- * Without a path it waits. `of` is the path the data belongs to, because the old data stays while the next one is on its way.
+ * It begins with what this browser saw last, if that is kept. Without a path it waits. `of` is the path the data belongs to, because the old data stays while the next one is on its way.
  * live: false keeps still (a quiz in progress). progress: true also follows every saved answer (the live view).
  */
 export function useLoad(path, { live = true, progress = false } = {}) {
-  const [state, set] = useState({ data: null, error: null, loading: true });
+  const [state, set] = useState(() => { const old = recall(path); return { data: old, error: null, loading: true, ...(old && { of: path }) }; });
   const latest = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++latest.current;

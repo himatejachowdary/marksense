@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useServer } from './api.js';
 
 export const Avatar = ({ name }) => <span className="avatar" aria-hidden="true">{name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>;
 /** The top of each role's first page: one sentence about today, and the thing to do next. */
@@ -41,7 +42,7 @@ export function useAction() {
 export function Load({ state, children, what = 'this page' }) {
   if ([403, 404].includes(state.error?.status)) return <div className="notice bad"><p><strong>{state.error.status === 404 ? 'This does not exist, or not for you.' : 'You cannot open this.'}</strong> {what[0].toUpperCase() + what.slice(1)} could not be shown. It may have been deleted, or it belongs to another class.</p><Link className="btn" to="/">Go to the start page</Link></div>;
   if (state.error) return <div className="notice bad"><p><strong>Could not load {what}.</strong> {state.error.message}</p><button className="btn" onClick={state.reload}>Try again</button></div>;
-  if (!state.data) return <p className="loading" role="status">Loading…</p>;
+  if (!state.data) return <div className="bones" role="status"><span className="sr">Loading {what}…</span><i /><i /><i /><i /></div>;
   return children(state.data);
 }
 export function Title({ children, back, sub, actions }) {
@@ -134,9 +135,9 @@ export function Bands({ bands }) {
     <figcaption>Number of results in each ten-point band</figcaption></figure>;
 }
 
-/** The free server sleeps when nobody visits. After five seconds of waiting, say so. */
+/** The free server sleeps when nobody visits. Where somebody has to wait for it, say so. */
 export function Waking() {
-  const [slow, setSlow] = useState(false);
+  const [slow, setSlow] = useState(false), server = useServer();
   useEffect(() => { const t = setTimeout(() => setSlow(true), 5000); return () => clearTimeout(t); }, []);
-  return slow ? <span className="waking" role="status">The server was asleep and is starting. This can take a minute.</span> : null;
+  return slow || server === 'waking' ? <span className="waking" role="status">The server was asleep and is starting. This can take a minute.</span> : null;
 }

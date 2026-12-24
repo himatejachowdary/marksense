@@ -27,9 +27,9 @@ The server has its own Firebase account, `render@…`, which it makes at its fir
 
 With Brevo set, every sign-in of an admin asks for a code. For `admin@marksense.com` it goes to the mailbox in `MAIL_FROM`. If emails ever fail and you are locked out, remove `BREVO_API_KEY` on Render: the code is then not asked for.
 
-Tables and demo data are created at the first start.
+Tables are created at the first start. `SEED_DEMO` in `render.yaml` is `remove`: the online college holds real people only. Without that line, an empty database gets the sample college.
 
-A free server sleeps after 15 minutes without visitors, and the next visitor waits about a minute. Open the site yourself shortly before a review.
+A free server sleeps after 15 minutes without visitors and needs about a minute to start. Pages open meanwhile, but signing in waits for it. Open the site yourself shortly before a review.
 
 ## 3. Website on Firebase Hosting
 The address of the API is built into the website. In PowerShell:
@@ -51,11 +51,10 @@ Add them on Render under **Environment**. The app works without them.
 
 ## 5. Check before submitting
 - https://marksense-api.onrender.com/api/health shows `"ok":true` and the name of your AI model, not "not configured".
-- The demo accounts work in a private window.
+- The test accounts you name in the email work in a private window, at the address you name with them.
 - Live updates: open a test as a student in one window. In the other, press **+5 min** in the instructor's live view. The clock changes within a second or two.
 - Generate questions as instructor. The drafts name your model, not "offline drafter".
 - As **your own** admin, add an instructor with an address of your own (the public demo admin cannot send emails) and "Email a link". The email arrives (look in spam), and you can sign in with the password you choose.
 - Sign in with your `ADMIN_EMAIL` and the password you gave it in the Firebase console. The code comes to the mailbox in `MAIL_FROM`.
 - As instructor, open a released paper in the reports and press **Change marks**. The student's open page shows it without a refresh.
-- The demo data is fresh. Streaks and open tests are dated from the day it was created. To renew it, run `firebase firestore:delete --all-collections --project rollbook-12232132` and at once restart the service on Render (**Manual Deploy → Restart service**). **This deletes everything that is stored online.**
 - The repository is public and the README has your name, roll number and links.
