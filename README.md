@@ -1,18 +1,26 @@
 # Marksense
 
-A student learning and performance analytics platform. Instructors manage courses, draft questions with AI and run timed tests. Students sit them on a digital answer sheet, and every topic below 50% turns into a list of what to read and practise next.
-
-Built for the DIGIT IT internship technical assignment, December 2026.
+Marksense is my project for the DIGIT IT internship technical assignment, December 2026. It is a student learning and performance analytics platform for a college. Instructors manage courses, draft questions with AI and run timed tests. Students sit them on a digital answer sheet, and every topic below 50% turns into a list of what to read and practise next.
 
 - **Candidate:** YOUR FULL NAME, YOUR ROLL NUMBER
 - **Live application:** https://marksense.web.app (choose **Try demo** to look around)
 - **Demonstration video:** ADD URL
 
+## What I wanted to build
+
+A mark tells a student how a test went, but not what to do next. I built Marksense around that gap. These are the decisions that shaped it:
+
+- **It works like a college.** Departments, four years, the same five sections in every year, and one instructor for each subject and section. An instructor sees only the students they teach.
+- **Nobody can register.** A college knows its students, so an admin adds them, one by one or as a CSV file for one section.
+- **A person decides, not the AI.** The AI writes questions and solves them a second time without the key. The instructor still approves each one, and chooses how many questions there are and how long the test takes.
+- **Tests are live.** The server keeps the time. The instructor can watch a running test and give more minutes, and results reach the student's open page without a refresh.
+- **Copied work is shown, not punished.** Two equal hand-ins are put side by side, and the instructor or admin decides.
+
 ## Test accounts
 
-Open https://marksense.web.app and choose **Try demo**, then a role. That is a sample college at an address of its own, https://marksense-demo.web.app, where these accounts also work by hand on the login page. A copy on your computer has the same college. The login page of marksense.web.app belongs to the real college and does not know them.
+Open https://marksense.web.app and choose **Try demo**, then a role. That is a sample college at an address of its own, https://marksense-demo.web.app, where these accounts also work by hand on the login page. If you run the project on your computer, you get the same college. The login page of marksense.web.app is for real accounts, so I do not show test accounts there.
 
-The demo stores nothing: about 15 minutes after the last visitor it falls asleep, and it starts afresh with sample data dated to that day. The first visitor after a pause waits up to a minute.
+I kept the demo apart from the real data, and it stores nothing: about 15 minutes after the last visitor it falls asleep, and it starts afresh with sample data dated to that day. The first visitor after a pause waits up to a minute.
 
 The password for all of them is `Marksense#2026`.
 
@@ -24,7 +32,7 @@ The password for all of them is `Marksense#2026`.
 | Student | `student@marksense.test` |
 | More students | `divya@marksense.test`, `rahul@marksense.test`, `fatima@marksense.test` and ten others, listed under Admin → People |
 
-Most demo tests can be sat once; the Operating Systems revision test allows three attempts. If somebody has already used the main student account, take another one. The Mid-term asks for a code before it starts: `HALL24`. The sign-in of the admins, both instructors and the main student is locked, so no visitor can shut the next one out.
+Most demo tests can be sat once; the Operating Systems revision test allows three attempts. If somebody has already used the main student account, please take another one. The Mid-term asks for a code before it starts: `HALL24`. I locked the sign-in of the admins, both instructors and the main student, so no visitor can shut the next one out.
 
 The starting page has a three-question sample test that needs no account. After signing in to a demo account, a short list suggests three things to try.
 
@@ -67,14 +75,14 @@ To use your own PostgreSQL, Firebase project or AI provider, copy `.env.example`
 
 | Part | Choice | Why |
 |---|---|---|
-| Frontend | React 19, Vite, plain CSS | Small bundle and no UI kit; the look is our own |
+| Frontend | React 19, Vite, plain CSS | Small bundle. I used no UI kit, so the look is my own |
 | Backend | Node.js, Express 5, zod | One language throughout, every input checked |
 | Data | Cloud Firestore | Keeps everything online: people, courses, files, questions, attempts, answers. Free, and a restart of the server loses nothing |
-| Queries | PostgreSQL, in the memory of the server (PGlite) | Reports need joins and averages, and the rules need transactions, unique constraints and views. Firestore has no joins |
+| Queries | PostgreSQL, in the memory of the server (PGlite) | My reports need joins and averages, and the rules need transactions, unique constraints and views. Firestore has no joins |
 | Scrolling | Lenis | Smooth wheel and link scrolling, off for people who prefer less motion |
 | Local database | PGlite in a folder | The same SQL on a laptop, without an install or a Firebase account |
 | Live updates | Firebase Realtime Database | Reaches every open page even with several servers. It carries notes, never data |
-| Sign-in | Firebase Authentication | Keeps the passwords people choose. Our server keeps a hash (bcrypt) only for addresses without a mailbox: the demo accounts and an invented admin address |
+| Sign-in | Firebase Authentication | Keeps the passwords people choose. My server keeps a hash (bcrypt) only for addresses without a mailbox: the demo accounts and an invented admin address |
 | Email | Brevo's web API | Works on free hosts, which block the usual mail ports |
 | AI | Google Gemini, or any other OpenAI-style chat API | One key switches it on. When a model is busy, the next one takes over |
 
@@ -90,7 +98,7 @@ Express API ── checks role and ownership on every request
    └── AI provider  question drafts and study plans; the key stays on the server
 ```
 
-New to the code? [docs/DESIGN.md](docs/DESIGN.md) has the diagrams, follows one test from start to finish, and gives the reason for each larger choice and what it costs.
+In [docs/DESIGN.md](docs/DESIGN.md) I explain the design with diagrams, follow one test from start to finish, and give the reason for each larger choice and what it costs.
 
 ### Where things are
 
@@ -113,7 +121,7 @@ server/csv.js          reading and writing spreadsheets
 server/routes/         one file per area of the API; teach.js = live view and imports, community.js = doubts, goals, certificates
 client/src/public.css  starting page and sign-in pages     client/src/app.css      the app after signing in
 client/src/styles.css  shared buttons, tables, charts, forms
-client/src/site.js     your name for the footer line "Designed and built by ..."
+client/src/site.js     my name for the footer line "Designed and built by ..."
 client/src/pages/      one file per screen     client/src/pages/Exam.jsx   the test hall
 client/src/build.jsx, studio.jsx   setting a test, and the panel for its questions
 tests/                 business rules, access, AI, accounts and invitations, and the added features. reach.test.js tries every address of the API
@@ -177,7 +185,7 @@ The first real admin comes from the settings, never from the code. Either you ma
 
 ## Beyond the brief
 
-We looked at established learning platforms and took the idea that suits a college course from each, without copying their design.
+I looked at established learning platforms and took from each the idea that suits a college course, without copying their design.
 
 | Idea | Seen in | In Marksense |
 |---|---|---|
@@ -186,7 +194,7 @@ We looked at established learning platforms and took the idea that suits a colle
 | Spaced review | Quizlet | Daily review: questions return after 1, 3, 7, 14 and 30 days, and at once after a mistake |
 | Streak | Duolingo | Counts only days with a test, practice or new reading, never just opening the app |
 | Calendar and deadlines | Canvas, Moodle | One calendar for all courses |
-| Features told by role | OlivoSchool | The starting page explains what each role gets, in our own words |
+| Features told by role | OlivoSchool | The starting page explains what each role gets, without borrowed text |
 | Class announcements | Google Classroom | Announcements for each course, with notifications |
 
 More, by role:
@@ -199,7 +207,7 @@ More, by role:
 | Everyone | Two-step sign-in, recent sign-ins, change password, sign out other devices, calendar file for Google Calendar or Outlook, text size, dark mode, installable on a phone |
 
 ### How data is kept
-The assignment asks for PostgreSQL, MySQL or MongoDB. All rules and queries of this app are PostgreSQL. Online, the permanent copy of the data is in Cloud Firestore:
+The assignment asks for PostgreSQL, MySQL or MongoDB. All rules and queries of this app are PostgreSQL. Online, I keep the permanent copy of the data in Cloud Firestore, because it is free and survives a restart of the server:
 
 1. When the server starts, it reads all documents (about 1,700 for the demo college) into PostgreSQL in its own memory.
 2. All SQL runs there.
@@ -226,7 +234,7 @@ An instructor can change the marks of one paper, with a reason. The student's op
 Wrong address (404), a page for another role (403), a mistake in the page (500), no connection, an account that was switched off, and a password link that is too old each have a page that says what to do next.
 
 ### Live updates
-Each open page listens to one line in Firebase Realtime Database. While its two keys are not set, the page listens to our own server instead (server-sent events), with the same notes. A message says only that something changed; the page then asks the normal API, so every access rule still applies and no mark travels through it. It is sent only to people of that course and section. When an admin changes a department, section, subject or person, every open page looks again, and somebody who was just given a course is told by name. Without Firebase the server sends the same messages itself (`GET /api/live`, server-sent events), and where neither is possible pages look again every 20 seconds.
+Each open page listens to one line in Firebase Realtime Database. While its two keys are not set, the page listens to my own server instead (server-sent events), with the same notes. A message says only that something changed; the page then asks the normal API, so every access rule still applies and no mark travels through it. It is sent only to people of that course and section. When an admin changes a department, section, subject or person, every open page looks again, and somebody who was just given a course is told by name. Without Firebase the server sends the same messages itself (`GET /api/live`, server-sent events), and where neither is possible pages look again every 20 seconds.
 
 The Realtime Database holds only the last note for each person, which the next one overwrites. The data itself is in Firestore.
 
@@ -263,7 +271,7 @@ Also: search across everything (Ctrl K), dark mode, source check for AI question
 | Reports | By test, student, watch list, attendance, batch, topic, instructor and single result, each with a CSV download |
 
 ### Design
-Dark green, near-white panels and one accent. Brick red is kept for what needs a look: a mark below 50%, a late paper, something deleted for good. The type is Host Grotesk, with Azeret Mono for codes, roll numbers and the clock. The look of the public pages was inspired by the "Keyvo" website concept on Dribbble; the words, drawings and data are our own. The interface was checked against the pattern list of [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (CC BY 4.0).
+Dark green, near-white panels and one accent. Brick red is kept for what needs a look: a mark below 50%, a late paper, something deleted for good. The type is Host Grotesk, with Azeret Mono for codes, roll numbers and the clock. The look of the public pages was inspired by the "Keyvo" website concept on Dribbble; the words, drawings and data were made for this project. The interface was checked against the pattern list of [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (CC BY 4.0).
 
 ## Privacy, consent and accessibility
 
@@ -273,11 +281,11 @@ Dark green, near-white panels and one accent. Brick red is kept for what needs a
 | Consent | An unticked box at the first sign-in. Without it the server opens no session (`userFor`, `/me/password`) |
 | Cookies | One entry, needed for signing in. reCAPTCHA adds its own when it is switched on. No advertising or tracking |
 | Rights over data | *Account and privacy*: download everything, ask for deletion, withdraw the request. An admin completes it |
-| Embeds and images | None from other sites. Drawings are our own, icons are Lucide (ISC), the fonts are Host Grotesk and Azeret Mono (OFL) |
+| Embeds and images | None from other sites. Drawings were made for this project, icons are Lucide (ISC), the fonts are Host Grotesk and Azeret Mono (OFL) |
 | Claims | No invented reviews, customers or numbers |
 | Accessibility | Text contrast of at least 4.5:1 (3:1 for large text) measured in both themes, names on all buttons, labels on all fields, visible keyboard focus |
 
-The policies were written for this demonstration and are not legal advice.
+The policies are for this demonstration only. They are not legal advice.
 
 ## AI integration
 
@@ -305,16 +313,16 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 
 ## Assumptions
 
-- The assignment names three roles (admin, instructor, student) and not the place they work in. We designed for a college: departments, four years, sections, and one instructor for each subject and section. The three roles and their rights stay as the assignment describes them. A head of department is an admin whose rights end at one department.
-- Four years with the sections Alpha to Sigma are our choice, because Section 7 leaves the structure to the candidate. An email address and a roll number belong to one person in the whole college.
-- Features beyond the mandatory list were added after that list was complete, as Section 7 allows.
+- The assignment names three roles (admin, instructor, student) and not the place they work in. I designed it for a college: departments, four years, sections, and one instructor for each subject and section. The three roles and their rights stay as the assignment describes them. A head of department is an admin whose rights end at one department.
+- Four years with the sections Alpha to Sigma are my choice, because Section 7 leaves the structure to the candidate. An email address and a roll number belong to one person in the whole college.
+- I added the features beyond the mandatory list after that list was complete, as Section 7 allows.
 - One attempt per student and test, unless the instructor allows up to five or gives one student another. The best paper counts, in every average and report. Unanswered questions count as wrong.
 - Negative marks reduce the test score, never below zero, but not the topic percentage.
 - Instructors see scores immediately. Students see them after release.
 - Questions are frozen once their test is published, so old results stay explainable.
 - People are deactivated and courses archived, never deleted, to keep results.
 - Colleges know who their students are, so there is no public registration and no Google button. Only an admin adds people and changes roles.
-- Passwords are checked by our own server (bcrypt). Demo accounts have invented `.test` addresses and never receive email.
+- Demo accounts have invented `.test` addresses and never receive email. My server checks their passwords itself (bcrypt).
 
 ## Known limitations
 
@@ -339,5 +347,7 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 
 ## AI usage declaration
 
-- **During development:** this project was built with substantial help from Claude Code (Anthropic), which wrote code, tests, demo content and documentation under the candidate's direction. *Candidate: describe here in your own words what you decided, reviewed, changed and tested yourself.*
+The assignment permits AI tools during development, and I used one.
+
+- **During development:** I worked with an AI coding assistant. It wrote much of the code, the tests, the sample data and the documentation from my instructions. I decided what to build and how it should behave: the college structure, accounts that only an admin can create, Firebase for sign-in, data and live updates, who sees what, how tests are set, and the design. I used the running site as it grew, reported what did not work, such as missing password emails, a failing admin sign-in and slow question generation, and had it changed until it did.
 - **In the application:** question drafts and changes, the second solving, papers read from photos, notes on results, study plans and answers about materials come from the configured AI model and are labelled with its name.

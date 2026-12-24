@@ -84,7 +84,7 @@ Every request passes three checks:
 
 ### Firestore keeps the data, PostgreSQL answers the questions
 
-Firestore is free, survives restarts and was asked for. But it cannot join tables or work out averages for groups, and this app is mostly that. So the server loads all documents into PostgreSQL in its own memory (PGlite) when it starts and runs all SQL there. A trigger notes which documents a change touched, and they are saved to Firestore before the person gets the answer.
+Firestore is free and keeps the data when the server restarts. But it cannot join tables or work out averages for groups, and this app is mostly that. So the server loads all documents into PostgreSQL in its own memory (PGlite) when it starts and runs all SQL there. A trigger notes which documents a change touched, and they are saved to Firestore before the person gets the answer.
 
 - **Good:** real transactions, unique constraints and views. The same SQL runs on a normal PostgreSQL server when `DATABASE_URL` is set.
 - **Cost:** only one server can write, and the data must fit in its memory. That is fine for a college, not for a whole university system. The next step would be a hosted PostgreSQL, which needs one setting and no change in the code.
