@@ -1,0 +1,20 @@
+name: An idea
+description: Something that would help students, instructors or admins
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What is hard to do today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who needs it?
+      multiple: true
+      options: [Students, Instructors, Heads of department, Admins]
