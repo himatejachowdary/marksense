@@ -13,7 +13,8 @@ import { changePassword, checkPassword, firebaseReady, sendPasswordEmail, userFo
 import { parseTable, toCsv } from '../csv.js';
 import { PROGRESS, SITTERS } from '../analytics.js';
 import { departmentOf } from '../scope.js';
-import { syncStudents } from './college.js';
+import { fullName, sectionFor, syncStudents } from './college.js';
+import { yearName, yearOf } from '../years.js';
 import { matchesFor } from '../alike.js';
 import { flagged } from '../integrity.js';
 import { hashCode, matchCode, newSecret, recoveryCodes, seal, unseal } from '../twostep.js';
@@ -262,7 +263,7 @@ closed.get('/admin/overview', admin, async (req, res) => {
     (select count(*)::int from users u where role='student' and active and ${people}) as students,
     (select count(*)::int from users u where active and is_teacher(u.id) and ${people}) as instructors,
     (select count(*)::int from courses c where ${ours}) as courses,
-    (select count(*)::int from sections x where ($2=0 or x.department_id=$2)) as sections,
+    (select count(*)::int from sections x where ($2=0 or x.department_id=$2) and exists (select 1 from users u where u.section_id=x.id and u.active)) as sections, -- the ones with students
     (select count(*)::int from attempts t join assessments a on a.id=t.assessment_id join courses c on c.id=a.course_id where t.submitted_at is not null and ${ours}) as submissions`, p);
   // A course needs a teacher for the whole of it, or one for each of its sections.
   const attention = (await many(`select c.id, c.code, c.title, c.department_id,
@@ -318,14 +319,14 @@ closed.get('/admin/users', admin, async (req, res) => {
   // `instructor` also finds the admins who teach; `staff` is everyone who may be given a class.
   const q = check(z.object({ role: z.enum(['', 'admin', 'instructor', 'student', 'staff']).default(''), status: z.enum(['', 'active', 'inactive']).default(''), search: z.string().trim().max(100).default(''), section: z.string().max(12).default('') }), req.query);
   res.json(await many(
-    `select u.id, u.name, u.email, u.role, u.roll_no, u.active, u.created_at, u.deletion_requested_at, u.shared, u.extra_time_pct, u.invited_at, u.department_id, u.section_id, d.code as department_code, d.name as department, s.name as section,
+    `select u.id, u.name, u.email, u.role, u.roll_no, u.active, u.created_at, u.deletion_requested_at, u.shared, u.extra_time_pct, u.invited_at, u.department_id, u.section_id, d.code as department_code, d.name as department, s.name as section, s.year,
        case when u.firebase_uid is not null then 'firebase' when u.password_hash is not null then 'local' else 'invited' end as sign_in,
        case when u.role='student' then (select count(*)::int from enrollments e where e.student_id = u.id)
             else (select count(*)::int from courses c where teaches_in(u.id, c.id) and not c.archived) end as course_count,
        case when u.role <> 'student' then (select string_agg(c.code || coalesce(' ' || b.name, ''), ', ' order by c.code, b.name) from courses c left join batches b on b.course_id=c.id and b.instructor_id=u.id where (c.instructor_id=u.id or b.id is not null) and not c.archived) end as teaches
      from users u left join departments d on d.id=u.department_id left join sections s on s.id=u.section_id where ($1='' or role=$1 or ($1='instructor' and role='admin' and is_teacher(u.id)) or ($1='staff' and role <> 'student')) and ($2='' or active = ($2='active'))
        and sees_person($4, u.id) and ($5=0 or u.department_id=$5) and ($6='' or u.section_id::text=$6 or ($6='none' and u.section_id is null)) and ($3='' or u.name ilike '%'||$3||'%' or email ilike '%'||$3||'%' or roll_no ilike '%'||$3||'%')
-     order by role, u.department_id nulls first, s.name, u.roll_no, u.name`, [q.role, q.status, q.search, req.user.id, departmentOf(req), q.section]));
+     order by role, u.department_id nulls first, s.year, section_order(s.name), u.roll_no, u.name`, [q.role, q.status, q.search, req.user.id, departmentOf(req), q.section]));
 });
 
 const UserIn = z.object({
@@ -380,32 +381,44 @@ closed.post('/admin/users', admin, async (req, res) => {
   res.status(201).json({ ...pub(u), invited: !password && !problem, problem });
 });
 
-/** Many people at once, from a spreadsheet. Either every row is fine and all are added, or nothing changes. */
+/** Column names as people write them in their own spreadsheets. */
+const ALSO = { name: ['student_name', 'full_name'], email: ['e_mail', 'email_id', 'email_address', 'mail'], roll_no: ['roll_no_', 'roll', 'rollno', 'roll_number', 'reg_no', 'registration_number', 'hall_ticket_no'] };
+/**
+ * Many people at once, from a spreadsheet. Either every row is fine and all are added, or nothing changes.
+ * With section_id the file is for that section: everybody in it is a student there, and a row for another section is refused.
+ */
 closed.post('/admin/users/import', admin, async (req, res) => {
-  const b = check(z.object({ text: z.string().min(1, 'Paste at least one row.').max(200_000), password: Password.optional(), dry_run: z.boolean().default(false) }), req.body);
-  demoLimits(req, { emails: !b.password });
-  if (!b.password) needEmail();
+  const b = check(z.object({ text: z.string().min(1, 'Paste at least one row.').max(200_000), password: Password.optional(), section_id: z.number().int().optional(), dry_run: z.boolean().default(false) }), req.body);
+  const only = b.section_id ? await sectionFor(req.user, b.section_id) : null;
+  if (!b.dry_run) { demoLimits(req, { emails: !b.password }); if (!b.password) needEmail(); }
   const { names, rows } = parseTable(b.text);
-  for (const n of ['name', 'email', 'role']) if (!names.includes(n)) fail(400, `The first row must name the columns. "${n}" is missing.`);
+  for (const [n, list] of Object.entries(ALSO)) { const other = names.includes(n) ? null : list.find((x) => names.includes(x)); if (other) { names.push(n); rows.forEach((r) => { r[n] = r[other]; }); } }
+  for (const n of ['name', 'email', only ? 'roll_no' : 'role']) if (!names.includes(n)) fail(400, `The first row must name the columns. "${n}" is missing.`);
   if (!rows.length) fail(400, 'There are no rows under the column names.');
-  const most = b.password ? 500 : 50;
-  if (rows.length > most) fail(400, `Import at most ${most} people at a time${b.password ? '' : ' when sending invitations'}.`);
+  const most = b.password || b.dry_run ? 500 : 100;
+  if (rows.length > most) fail(400, b.password || b.dry_run ? 'Import at most 500 people at a time.' : 'At most 100 people can get an email in one step. Hand them a first password, or make two files.');
   const courses = await many('select id, code, exists (select 1 from batches b where b.course_id=courses.id) as sectioned from courses where not archived and whole_course($1, id)', [req.user.id]);
-  const sections = await many('select s.id, s.name, s.department_id, d.code from sections s join departments d on d.id=s.department_id where $1::int is null or d.id=$1::int', [req.user.department_id]);
+  const sections = await many('select s.id, s.name, s.year, s.department_id from sections s join departments d on d.id=s.department_id where $1::int is null or d.id=$1::int', [req.user.department_id]);
   const departments = await many('select id, code from departments where $1::int is null or id=$1::int', [req.user.department_id]);
   const taken = await many('select email, roll_no from users');
   const emails = new Set(taken.map((x) => x.email)), rolls = new Set(taken.map((x) => x.roll_no).filter(Boolean));
   const problems = [], people = [];
   for (const { line, ...r } of rows) {
     const bad = (m) => problems.push({ line, message: m });
-    const p = UserIn.safeParse({ ...r, role: r.role?.toLowerCase(), extra_time_pct: undefined, department_id: undefined, section_id: undefined });
+    const p = UserIn.safeParse({ ...r, role: r.role?.toLowerCase() || (only ? 'student' : ''), extra_time_pct: undefined, department_id: undefined, section_id: undefined });
     if (!p.success) { const i = p.error.issues[0]; bad(`${i.path[0]}: ${i.path[0] === 'role' ? 'use student, instructor or admin' : i.message}`); continue; }
     const u = p.data;
+    if (only && u.role !== 'student') { bad('only students can be in this list'); continue; }
     if ((req.user.shared || req.user.department_id) && u.role === 'admin') { bad('only a main admin of your college can add admins'); continue; }
-    const code = (r.department ?? '').trim().toUpperCase(), dept = code ? departments.find((d) => d.code === code)?.id : req.user.department_id;
+    const code = (r.department ?? '').trim().toUpperCase(), dept = code ? departments.find((d) => d.code === code)?.id : only?.department_id ?? req.user.department_id;
     if (code && !dept) bad(`there is no department ${code}`);
-    const word = (r.section ?? '').trim(), section = word ? sections.find((x) => x.name.toLowerCase() === word.toLowerCase() && x.department_id === dept) : null;
-    if (word && !section) bad(dept ? `there is no section ${word} in this department` : 'name the department of this section (column "department")');
+    const word = (r.section ?? '').trim(), year = yearOf(r.year), fits = word ? sections.filter((x) => x.name.toLowerCase() === word.toLowerCase() && x.department_id === dept && (!year || x.year === year)) : [];
+    const section = only ?? (fits.length === 1 ? fits[0] : null);
+    if (r.year && !year) bad(`"${r.year}" is not a year. Write 1, 2, 3 or 4`);
+    else if (only) { if ((code && dept !== only.department_id) || (year && year !== only.year) || (word && word.toLowerCase() !== only.name.toLowerCase())) bad(`this row is for another section. The list is for ${fullName(only)}`); }
+    else if (word && !dept) bad('name the department of this section (column "department")');
+    else if (word && !fits.length) bad(`there is no section ${word} in ${year ? `the ${yearName(year)} of ` : ''}this department`);
+    else if (fits.length > 1) bad(`${fits[0].name} is a section of ${fits.length} years here. Add the year (column "year")`);
     if (u.role === 'student' && !u.roll_no) bad('students need a roll number (column "roll_no")');
     if (emails.has(u.email)) bad(`${u.email} is already in use`); emails.add(u.email);
     if (u.role === 'student' && u.roll_no && rolls.has(u.roll_no)) bad(`roll number ${u.roll_no} is already in use`); if (u.roll_no) rolls.add(u.roll_no);
@@ -414,10 +427,10 @@ closed.post('/admin/users/import', admin, async (req, res) => {
     codes.forEach((k, i) => { if (!found[i]) bad(`there is no course ${k}`); else if (courses.find((x) => x.code === k).sectioned) bad(`${k} is taught to sections, so use the column "section" for students and choose teachers on the Departments page`); });
     people.push({ ...u, department_id: dept ?? null, section_id: u.role === 'student' ? section?.id ?? null : null, course_ids: found.filter(Boolean) });
   }
-  if (problems.length || b.dry_run) return res.json({ added: 0, ready: problems.length ? 0 : people.length, problems: problems.slice(0, 50) });
+  if (problems.length || b.dry_run) return res.json({ added: 0, ready: problems.length ? 0 : people.length, problems: problems.slice(0, 50), people: problems.length ? [] : people.slice(0, 5).map((p) => ({ name: p.name, email: p.email, roll_no: p.roll_no })) });
   const hash = b.password && await bcrypt.hash(b.password, 10);
   const made = await tx(async (c) => { const out = []; for (const p of people) out.push(await addUser({ ...p, by: req.user.id, hash, demo: req.user.shared }, c)); return out; });
-  await log(req.user.id, 'user.import', `Added ${made.length} people from a list`);
+  await log(req.user.id, 'user.import', only ? `Added ${made.length} students to ${fullName(only)}` : `Added ${made.length} people from a list`);
   let failed = 0;
   if (b.password) tellMade(made);
   if (!b.password) for (let i = 0; i < made.length; i += 5) failed += (await Promise.all(made.slice(i, i + 5).map((u) => invite(req, u)))).filter(Boolean).length;

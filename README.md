@@ -37,7 +37,7 @@ The demo admin is public, so it manages only fictional people and those it adds 
 4. *Arvind:* release the results of Operating Systems Unit Test 2. Only then can students see scores and answers.
 5. *Two windows:* start a test as a student. As its instructor, open the test's **Live view** and press **+5 min**. The student's clock changes within a second or two. Close the test and release the results: the student's page shows them without a refresh.
 6. *Reports:* in the **Tests** tab, open Unit Test 1 and look at its Summary, Questions and To check tabs. Then try the **Watch list**, which says why each student is on it.
-7. *Head of department* (`hod.ds@`): open the department. **Who teaches what** is a grid of subjects and sections; choose an instructor in a cell. That person now sees this subject for this section only. The head can choose themself too: an admin may teach, and finds **Your classes** on the overview.
+7. *Head of department* (`hod.ds@`): open the department and switch between the four years. Open 1st year, **Alpha**, and choose **Upload CSV**: the example file there shows the three columns. **Who teaches what** is a grid of subjects and sections; choose an instructor in a cell. That person now sees this subject for this section only. The head can choose themself too: an admin may teach, and finds **Your classes** on the overview.
 8. *Admin:* choose **Add instructor**, tick a course and set a first password. Sign in as that person: they must choose their own password before anything else opens.
 
 ## Run it on your computer
@@ -239,7 +239,8 @@ Also: search across everything (Ctrl K), dark mode, source check for AI question
 
 | Tool | What it does |
 |---|---|
-| Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and these have sections such as Alpha, Beta and Gamma. One main admin sees everything; a head of department manages only their own. Admins can teach as well: an instructor who becomes the head keeps their classes. |
+| Departments and sections | A college has departments (CSE Data Science, AI and ML, IT, ...), and every department has four years with the same five sections: Alpha, Beta, Gamma, Delta and Sigma. A new department gets them at once; more can be added, renamed or deleted. One main admin sees everything; a head of department manages only their own. Admins can teach as well: an instructor who becomes the head keeps their classes. |
+| Students of a section | The page of a department shows one year at a time. Open a section to see its students, add one, choose some from the department, or upload a CSV file. The file needs only name, email and roll_no: it is checked first, every wrong row is named, and everybody in it goes into that section and no other. The list can be downloaded again as CSV |
 | Who teaches what | An instructor is chosen for each subject **and** section, and sees only those students. Assessments, written work, polls and announcements go to one section, several or the whole course |
 | Classes and attendance | A timetable with a register for each class. Everyone starts as present, so only the exceptions are marked |
 | Setting an assessment | One window in four steps: for whom, questions, time and rules, check. The instructor or admin chooses the number of questions and the minutes freely (1 minute to a whole day). The main admin picks the branch, then the course and its sections; an instructor starts at their own courses. Every question is shown with its right answer before anything is set |
@@ -299,6 +300,9 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 
 ## Assumptions
 
+- The assignment names three roles (admin, instructor, student) and not the place they work in. We designed for a college: departments, four years, sections, and one instructor for each subject and section. The three roles and their rights stay as the assignment describes them. A head of department is an admin whose rights end at one department.
+- Four years with the sections Alpha to Sigma are our choice, because Section 7 leaves the structure to the candidate. An email address and a roll number belong to one person in the whole college.
+- Features beyond the mandatory list were added after that list was complete, as Section 7 allows.
 - One attempt per student and test, unless the instructor allows up to five or gives one student another. The best paper counts, in every average and report. Unanswered questions count as wrong.
 - Negative marks reduce the test score, never below zero, but not the topic percentage.
 - Instructors see scores immediately. Students see them after release.

@@ -104,7 +104,7 @@ r.get('/me/export', async (req, res) => {
   const p = [req.user.id];
   const data = {
     exported_at: new Date(),
-    profile: await one('select u.name, u.email, u.role, u.roll_no, d.name as department, s.name as section, u.created_at, u.consent_at, u.deletion_requested_at from users u left join departments d on d.id=u.department_id left join sections s on s.id=u.section_id where u.id=$1', p),
+    profile: await one('select u.name, u.email, u.role, u.roll_no, d.name as department, section_name(u.section_id) as section, u.created_at, u.consent_at, u.deletion_requested_at from users u left join departments d on d.id=u.department_id where u.id=$1', p),
     courses: await many('select c.code, c.title from enrollments e join courses c on c.id=e.course_id where e.student_id=$1', p),
     // Same rule as everywhere: no scores before release.
     tests: await many(`select s.title, t.started_at, t.submitted_at, t.attempt_no, t.focus_losses, (select json_agg(json_build_object('kind', e.kind, 'at', e.at, 'seconds', e.seconds)) from attempt_events e where e.attempt_id=t.id) as noticed, t.review, t.review_note, s.released, case when s.released then t.score end as score, case when s.released then t.max_score end as out_of

@@ -91,9 +91,11 @@ test('a new teacher takes over a section at once, and moving a student moves the
 
 test('a department is set up from nothing: section, students, subject, teacher', async () => {
   const d = (await main.post('/admin/departments', { school: 'School of Medicine', code: 'med', name: 'General Medicine' })).data;
-  const s = (await main.post(`/admin/departments/${d.id}/sections`, { name: 'Alpha', year: 1 })).data;
+  const made = (await main.get(`/admin/departments/${d.id}`)).data.sections;
+  assert.deepEqual(made.map((x) => `${x.year} ${x.name}`), [1, 2, 3, 4].flatMap((y) => ['Alpha', 'Beta', 'Gamma', 'Delta', 'Sigma'].map((n) => `${y} ${n}`)), 'four years with the same five sections');
+  const s = made[0];
   const c = (await main.post('/admin/courses', { code: 'MD101', title: 'Physiology', department_id: d.id })).data;
-  const file = 'name,email,role,roll_no,department,section\nTeacher One,one@med.test,instructor,,MED,\nStudent Two,two@med.test,student,24MD1,MED,alpha\nStudent Three,three@med.test,student,24MD2,MED,Omega';
+  const file = 'name,email,role,roll_no,department,year,section\nTeacher One,one@med.test,instructor,,MED,,\nStudent Two,two@med.test,student,24MD1,MED,1st,alpha\nStudent Three,three@med.test,student,24MD2,MED,1,Omega';
   assert.deepEqual((await main.post('/admin/users/import', { text: file, password: 'longenough' })).data.problems.map((p) => p.line), [4]);
   assert.equal((await main.post('/admin/users/import', { text: file.split('\n').slice(0, 3).join('\n'), password: 'longenough' })).data.added, 2);
   const teacher = await t.one("select id from users where email='one@med.test'");
@@ -101,6 +103,50 @@ test('a department is set up from nothing: section, students, subject, teacher',
   assert.equal((await t.one("select b.instructor_id from enrollments e join users u on u.id=e.student_id join batches b on b.id=e.batch_id where u.email='two@med.test'")).instructor_id, teacher.id);
   assert.equal((await main.del(`/admin/departments/${d.id}`)).status, 409);
   assert.equal((await main.del(`/admin/sections/${s.id}`)).status, 409);
+});
+
+test('every year of a department has its own Alpha, and a list goes into the section that was opened', async () => {
+  const D = await t.one("select id from departments where code='DS'"), open = async () => (await ds.get(`/admin/departments/${D.id}`)).data.sections, first = await open();
+  assert.equal(first.length, 20); assert.deepEqual(first.slice(0, 5).map((x) => x.name), ['Alpha', 'Beta', 'Gamma', 'Delta', 'Sigma']);
+  const one = first.find((x) => x.year === 1 && x.name === 'Alpha'), third = first.find((x) => x.year === 3 && x.name === 'Alpha');
+  assert.equal(one.students, 0); assert.ok(third.students > 5, 'students stay in the year they were in');
+  const list = (text, body = {}, who = ds) => who.post('/admin/users/import', { text, password: 'longenough', section_id: one.id, ...body });
+  // Column names as a college writes them; no role, department or section is needed.
+  const file = 'Student Name,Email ID,Roll No.\nAsha Rao,asha@year.test,26DS001\n"Bala, K",bala@year.test,26DS002';
+  assert.deepEqual((await list(file, { dry_run: true })).data, { added: 0, ready: 2, problems: [], people: [{ name: 'Asha Rao', email: 'asha@year.test', roll_no: '26DS001' }, { name: 'Bala, K', email: 'bala@year.test', roll_no: '26DS002' }] });
+  assert.equal((await list(file, { dry_run: true, password: undefined })).status, 200, 'a check needs no password');
+  assert.equal((await open()).find((x) => x.id === one.id).students, 0, 'a check adds nobody');
+  assert.equal((await list(file)).data.added, 2);
+  const now = await open(); assert.equal(now.find((x) => x.id === one.id).students, 2); assert.equal(now.find((x) => x.id === third.id).students, third.students, 'only this section grew');
+  const wrong = (await list('name,email,roll_no,role,year,section\nA,a@year.test,1,,3,Alpha\nB,b@year.test,2,,1st,Beta\nC,c@year.test,3,instructor,,\nD,d@year.test,,,I,alpha\nE,e@year.test,5,,7,\nF,f@year.test,6,,First year,ALPHA')).data;
+  assert.deepEqual(wrong.problems.map((p) => p.line), [2, 3, 4, 5, 6]); assert.match(wrong.problems[0].message, /DS Alpha, 1st year/);
+  assert.equal((await list(file, {}, aiml)).status, 404, 'a section of another department');
+  // The list of everybody needs the year, because the name alone fits four sections.
+  const all = (await main.post('/admin/users/import', { password: 'longenough', dry_run: true, text: 'name,email,role,roll_no,department,year,section\nA,a@year.test,student,1,DS,,Alpha\nB,b@year.test,student,2,DS,2,Alpha' })).data;
+  assert.deepEqual(all.problems.map((p) => p.line), [2]); assert.match(all.problems[0].message, /year/);
+  // What is downloaded can be uploaded again.
+  const csv = (await ds.get(`/admin/sections/${one.id}/students?format=csv`)).raw.replace(/^\uFEFF/, '');
+  assert.deepEqual(csv.split('\r\n'), ['name,email,roll_no', 'Asha Rao,asha@year.test,26DS001', '"Bala, K",bala@year.test,26DS002']);
+  assert.equal((await ds.get('/admin/users?role=student&section=' + one.id)).data.every((u) => u.year === 1 && u.section === 'Alpha'), true);
+});
+
+test('one subject taught to Alpha of two years stays apart, and names are used once in a year', async () => {
+  const D = await t.one("select id from departments where code='DS'"), all = (await ds.get(`/admin/departments/${D.id}`)).data.sections, at = (y, n) => all.find((x) => x.year === y && x.name === n);
+  assert.equal((await ds.put(`/admin/sections/${at(1, 'Alpha').id}/subjects/${C.id}`, { instructor_id: sanjay.me.id })).status, 200);
+  assert.deepEqual((await t.many('select name from batches where course_id=$1 order by name', [C.id])).map((x) => x.name), ['Alpha', 'Alpha, 1st year', 'Beta', 'Gamma']);
+  const add = (body) => ds.post(`/admin/departments/${D.id}/sections`, body);
+  assert.equal((await add({ name: 'alpha', year: 1 })).status, 409); assert.equal((await add({ name: 'Omega', year: 1 })).status, 201);
+  assert.equal((await ds.patch(`/admin/sections/${at(1, 'Alpha').id}`, { name: 'BETA' })).status, 409);
+  assert.equal((await ds.patch(`/admin/sections/${at(1, 'Alpha').id}`, { name: 'Lambda' })).status, 200);
+  assert.ok(await t.one("select 1 as x from batches where course_id=$1 and name='Lambda'", [C.id]));
+  assert.equal((await ds.patch(`/admin/sections/${at(1, 'Alpha').id}`, { name: 'Alpha' })).status, 200);
+  assert.equal((await ds.del(`/admin/sections/${at(1, 'Alpha').id}/subjects/${C.id}`)).status, 200);
+  // A section that was deleted stays away, and an empty department can go with its sections.
+  const { usualSections } = await import('../server/years.js'), db = await import('../server/db.js');
+  assert.equal((await ds.del(`/admin/sections/${at(4, 'Sigma').id}`)).status, 200); await db.tx(usualSections);
+  assert.equal((await t.many('select id from sections where department_id=$1 and year=4', [D.id])).length, 4);
+  const d = (await main.post('/admin/departments', { school: 'S', code: 'tmp', name: 'Made by mistake' })).data;
+  assert.equal((await main.del(`/admin/departments/${d.id}`)).status, 200); assert.equal((await t.many('select 1 from sections where department_id=$1', [d.id])).length, 0);
 });
 
 test('an admin can teach: the classes stay when an instructor becomes the head, and a head can be given one', async () => {

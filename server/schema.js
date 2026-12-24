@@ -637,6 +637,18 @@ create table if not exists settings ( -- what the main admin sets on the System 
   changed_by int references users(id) on delete set null,
   changed_at timestamptz not null default now()
 );
+-- A section belongs to a year of a department, so each year can have its own Alpha.
+alter table departments add column if not exists usual_sections boolean not null default false; -- has it been given the usual ones? See years.js
+alter table sections drop constraint if exists sections_department_id_name_key;
+do $f$ begin
+  if not exists (select 1 from pg_constraint where conname='sections_one_name' and connamespace=current_schema()::regnamespace) then
+    alter table sections add constraint sections_one_name unique (department_id, year, name);
+  end if;
+end $f$;
+create or replace function year_name(y int) returns text language sql immutable as $f$ select y || case y when 1 then 'st' when 2 then 'nd' when 3 then 'rd' else 'th' end || ' year' $f$;
+create or replace function section_name(sid int) returns text language sql stable as $f$ select name || ', ' || year_name(year) from sections where id = sid $f$;
+-- Alpha, Beta, Gamma, Delta, Sigma, then all others by name.
+create or replace function section_order(n text) returns text language sql immutable as $f$ select coalesce(array_position(array['alpha','beta','gamma','delta','sigma'], lower(n))::text, '9' || lower(n)) $f$;
 create table if not exists ended_sessions ( -- signed out before their time was over, so a copy of one is worth nothing
   id text primary key,
   until timestamptz not null

@@ -34,7 +34,7 @@ test('an admin confirms every sign-in with an emailed code; an invented admin ad
 });
 test('an invitation link sets a password once, and names the classes', async () => {
   dep = await t.one("select id from departments where code='DS'"); course = await t.one("select id, title from courses where code='DS301'");
-  alpha = await t.one("select id from sections where name='Alpha' and department_id=$1", [dep.id]); beta = await t.one("select id from sections where name='Beta' and department_id=$1", [dep.id]);
+  alpha = await t.one("select id from sections where name='Alpha' and year=3 and department_id=$1", [dep.id]); beta = await t.one("select id from sections where name='Beta' and year=3 and department_id=$1", [dep.id]);
   const r = await admin.post('/admin/users', { name: 'Kiran', email: 'kiran@example.com', role: 'student', roll_no: '24DS950', department_id: dep.id, section_id: alpha.id });
   assert.equal(r.data.invited, true, r.raw);
   const m = await got('kiran@example.com', /account is ready/);

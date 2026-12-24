@@ -125,7 +125,7 @@ test('taking the sample college out keeps real people and their courses', async 
   await one("insert into activity (user_id, action, detail) values ($1,'x','kept') returning id", [boss.id]);
   // A real instructor was given one section of a sample course and has set work there.
   const ria = await one("insert into users (name, email, role, department_id) select 'Ria','ria@example.com','instructor', id from departments where code='DS' returning id");
-  const net = await one("select id from courses where code='DS320'"), alpha = await one("select s.id from sections s join departments d on d.id=s.department_id where d.code='DS' and s.name='Alpha'");
+  const net = await one("select id from courses where code='DS320'"), alpha = await one("select s.id from sections s join departments d on d.id=s.department_id where d.code='DS' and s.name='Alpha' and s.year=3");
   const seat = await one("insert into batches (course_id, name, section_id, instructor_id) values ($1,'Alpha',$2,$3) returning id", [net.id, alpha.id, ria.id]);
   await db.many("insert into enrollments (course_id, student_id, batch_id) select $1, id, $2 from users where demo and section_id=$3 on conflict do nothing returning course_id", [net.id, seat.id, alpha.id]);
   await one("insert into assignments (course_id, title, body, max_marks, due_at, created_by) values ($1,'Kept work','Do it.',10,now() + interval '1 day',$2) returning id", [net.id, ria.id]);
@@ -142,11 +142,11 @@ test('taking the sample college out keeps real people and their courses', async 
     assert.deepEqual({ ...(await one("select (select count(*)::int from users where demo) as demo, (select array_agg(code order by code) from courses) as courses, (select array_agg(code order by code) from departments) as departments, (select count(*)::int from attempts) as attempts, (select count(*)::int from questions) as questions, (select count(*)::int from enrollments) as seats, (select count(*)::int from activity where detail='kept') as log")) },
       { demo: 0, courses: ['DS210', 'DS302', 'DS320', 'PHY1'], departments: ['DS', 'IT', 'PHY'], attempts: 0, questions: 1, seats: 4, log: 1 });
     assert.equal((await one('select instructor_id from courses where id=$1', [own.id])).instructor_id, null);
-    assert.deepEqual(await one("select b.instructor_id, k.description, (select count(*)::int from assignments where course_id=k.id) as work, (select string_agg(name, ',' order by name collate \"C\") from sections) as sections from batches b join courses k on k.id=b.course_id where k.id=$1", [net.id]),
-      { instructor_id: ria.id, description: '', work: 1, sections: 'ALPHA,Alpha,Beta' });
+    assert.deepEqual(await one("select b.instructor_id, k.description, (select count(*)::int from assignments where course_id=k.id) as work, (select string_agg(n::text, ',' order by n) from (select count(*) as n from sections group by department_id) x) as sections from batches b join courses k on k.id=b.course_id where k.id=$1", [net.id]),
+      { instructor_id: ria.id, description: '', work: 1, sections: '20,20,21' });
     assert.deepEqual(await one("select (select string_agg(name, ',' order by name) from batches where course_id=$1 and instructor_id=$2) as hers, (select count(*)::int from batches where course_id=$1) as sections, (select count(*)::int from assessments where course_id=$1) as papers, (select count(*)::int from questions where course_id=$1) as questions", [os.id, ria.id]),
       { hers: 'Alpha,Beta', sections: 2, papers: 0, questions: 0 });
-    assert.ok(docs.size < 60, `${docs.size} documents left`);
+    assert.ok(docs.size < 120, `${docs.size} documents left`);
     assert.ok(![...docs.values()].some((d) => JSON.stringify(d.fields).includes('@marksense.test')), 'nothing left in Firestore');
     assert.deepEqual(await one(`select (select array_agg(id) from questions) as questions, (select array_agg(name) from topics where course_id=$1) as topics, (select count(*)::int from materials) as notes, (select count(*)::int from assessments) as papers,
       (select count(*)::int from batches where course_id=$1) as sections, (select count(*)::int from assignments) as work, (select count(*)::int from announcements) + (select count(*)::int from polls) + (select count(*)::int from doubts) + (select count(*)::int from class_sessions) as other`, [py.id]),

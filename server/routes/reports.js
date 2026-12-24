@@ -14,7 +14,7 @@ import { resultDetail } from './student.js';
 const r = Router();
 /** The sections a test is for, as text, when it is not for the whole course. */
 const FOR = '(select string_agg(b.name, \', \' order by b.name) from assessment_batches x join batches b on b.id=x.batch_id where x.assessment_id=s.id and sees_batch($2, s.course_id, b.id)) as sections';
-const SECTION = '(select x.name from sections x where x.id=u.section_id) as section';
+const SECTION = 'section_name(u.section_id) as section';
 const staff = allow('admin', 'instructor');
 
 r.get('/teach/dashboard', staff, async (req, res) => {

@@ -28,6 +28,7 @@ import Notifications from './pages/Notifications.jsx';
 import Activity from './pages/Activity.jsx';
 import Reports from './pages/Reports.jsx';
 import { DepartmentPage, Departments } from './pages/Departments.jsx';
+import SectionPage from './pages/Section.jsx';
 import { AdminHome, People, AdminCourses } from './pages/Admin.jsx';
 import { Bin, Profile, System } from './pages/AdminTools.jsx';
 import { Attendance, ClassesPage } from './pages/Classes.jsx';
@@ -85,7 +86,7 @@ export default function Inside({ user, onLogout, theme, setTheme }) {
     {s && <><Route path="/progress" element={<Progress />} /><Route path="/exam/:id" element={<Exam />} /><Route path="/results/:id" element={<Result />} /><Route path="/practice/:topicId" element={<Practice />} /><Route path="/review" element={<Review />} /></>}
     {!s && <><Route path="/assessments/new" element={<AssessmentsPage make="new" />} /><Route path="/assessments/:id/edit" element={<AssessmentsPage make="edit" />} /><Route path="/assessments/:id" element={<TestReport />} /><Route path="/assessments/:id/live" element={<Live />} />
       <Route path="/courses/:courseId/students/:sid" element={<StudentRecord />} /><Route path="/papers/:id" element={<Result staff />} /><Route path="/reports" element={<Reports />} /><Route path="/checks" element={<Checks />} /><Route path="/classes/:id" element={<Attendance />} /></>}
-    {a && <><Route path="/people" element={<People />} />{user.main && <Route path="/departments" element={<Departments />} />}<Route path="/departments/:id" element={<DepartmentPage />} /><Route path="/manage-courses" element={<AdminCourses />} /><Route path="/activity" element={<Activity />} /><Route path="/people/:id" element={<Profile />} /><Route path="/bin" element={<Bin />} />{user.main && <Route path="/system" element={<System />} />}</>}
+    {a && <><Route path="/people" element={<People />} />{user.main && <Route path="/departments" element={<Departments />} />}<Route path="/departments/:id" element={<DepartmentPage />} /><Route path="/departments/:id/sections/:sid" element={<SectionPage />} /><Route path="/manage-courses" element={<AdminCourses />} /><Route path="/activity" element={<Activity />} /><Route path="/people/:id" element={<Profile />} /><Route path="/bin" element={<Bin />} />{user.main && <Route path="/system" element={<System />} />}</>}
     <Route path="/notifications" element={<Notifications />} /><Route path="/calendar" element={<Calendar />} /><Route path="/doubts/:id" element={<DoubtPage />} /><Route path="/verify" element={<Verify framed />} /><Route path="/verify/:code" element={<Verify framed />} /><Route path="/account" element={<Account />} />
     {['privacy', 'terms', 'cookies'].map((p) => <Route key={p} path={`/${p}`} element={<Legal page={p} framed />} />)}
     {['/login', '/forgot-password'].map((p) => <Route key={p} path={p} element={<Navigate to="/" replace />} />)}

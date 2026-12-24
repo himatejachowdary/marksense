@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { SCHEMA, UPGRADE } from './schema.js';
 import * as store from './store.js';
 import { publicConfig } from './google.js';
+import { usualSections } from './years.js';
 import { DEMO_PASSWORD, datesToToday, removeDemo, removeOldDemo, seedDemo } from './seed.js';
 
 // Online, all data is kept in Cloud Firestore and worked on in memory: see store.js.
@@ -114,6 +115,7 @@ export function init() {
       await newName(c);
       if (process.env.SEED_DEMO === 'remove') await removeDemo(c);
       else if (process.env.SEED_DEMO !== 'false' && ((driver.lite ? !found : !rows[0].t) || await removeOldDemo(c))) await seedDemo(c);
+      await usualSections(c);
       if (demoOn()) await datesToToday(c);
       await firstAdmin(c);
     });

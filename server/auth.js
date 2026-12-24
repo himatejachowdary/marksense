@@ -31,8 +31,8 @@ export async function endSession(req, res) {
 }
 
 /** Everything the routes need to know about the person asking. An admin without a department is a main admin. */
-export const userById = (uid) => one(`select u.id, u.name, u.email, u.role, u.roll_no, u.active, u.shared, u.demo, u.must_change_password, u.token_version, u.department_id, d.code as department_code, d.name as department, s.name as section
-  from users u left join departments d on d.id = u.department_id left join sections s on s.id = u.section_id where u.id = $1`, [uid]);
+export const userById = (uid) => one(`select u.id, u.name, u.email, u.role, u.roll_no, u.active, u.shared, u.demo, u.must_change_password, u.token_version, u.department_id, d.code as department_code, d.name as department, section_name(u.section_id) as section
+  from users u left join departments d on d.id = u.department_id where u.id = $1`, [uid]);
 
 /** Reads the session cookie, then re-checks the account so deactivation takes effect at once. */
 export async function requireUser(req, _res, next) {

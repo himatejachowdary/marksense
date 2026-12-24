@@ -10,7 +10,7 @@ import { dropKey, keepKey, keyInfo } from '../settings.js';
 import { fromBin, listBin } from '../bin.js';
 import { openPages, sendAway } from '../live.js';
 import { toCsv } from '../csv.js';
-import { placeStudents, sectionFor } from './college.js';
+import { fullName, placeStudents, sectionFor } from './college.js';
 
 // Reports that look across tests, classes and assignments, and the pages only an admin has.
 const r = Router();
@@ -32,7 +32,7 @@ r.get('/reports/watch', staff, async (req, res) => {
   const [f, p] = await base(req);
   const rows = await many(`with mine as (select c.id from courses c where ${MINE}), enrollments as (select e.* from public.enrollments e where e.course_id in (select id from mine) and sees_seat($2, e.course_id, e.student_id, $6)),
       papers as (select t.student_id, t.pct, row_number() over (partition by t.student_id order by t.submitted_at desc) as k from attempts t join assessments a on a.id=t.assessment_id where t.counts and t.submitted_at is not null and exists (select 1 from enrollments e where e.course_id=a.course_id and e.student_id=t.student_id))
-    select u.id, u.name, u.roll_no, (select x.name from sections x where x.id=u.section_id) as section, (select min(e.course_id) from enrollments e where e.student_id=u.id) as course_id,
+    select u.id, u.name, u.roll_no, section_name(u.section_id) as section, (select min(e.course_id) from enrollments e where e.student_id=u.id) as course_id,
       (select round(avg(pct)::numeric,1)::float8 from papers x where x.student_id=u.id) as average,
       (select pct from papers x where x.student_id=u.id and k=1) as last, (select round(avg(pct)::numeric,1)::float8 from papers x where x.student_id=u.id and k > 1) as before,
       (select ${CAME('a')} from attendance a join class_sessions s on s.id=a.session_id where a.student_id=u.id and s.course_id in (select e.course_id from enrollments e where e.student_id=u.id)) as attendance,
@@ -110,7 +110,7 @@ r.get('/reports/instructors', admin, async (req, res) => {
 
 // ---- one person, everything on one page ----
 r.get('/admin/users/:id/profile', admin, async (req, res) => {
-  const u = await one("select u.id, u.name, u.email, u.role, u.roll_no, u.active, u.shared, u.demo, u.created_at, u.extra_time_pct, u.totp_on as two_step, d.name as department, s.name as section from users u left join departments d on d.id=u.department_id left join sections s on s.id=u.section_id where u.id=$1 and sees_person($2, u.id)", [id(req.params.id), req.user.id]);
+  const u = await one("select u.id, u.name, u.email, u.role, u.roll_no, u.active, u.shared, u.demo, u.created_at, u.extra_time_pct, u.totp_on as two_step, d.name as department, section_name(u.section_id) as section from users u left join departments d on d.id=u.department_id where u.id=$1 and sees_person($2, u.id)", [id(req.params.id), req.user.id]);
   if (!u) fail(404, 'User not found');
   const p = [u.id], out = { ...u,
     activity: await many('select id, action, detail, created_at from activity where user_id=$1 order by id desc limit 30', p),
@@ -135,7 +135,7 @@ r.post('/admin/users/bulk', admin, async (req, res) => {
   if (b.action === 'enrol' && !c) fail(400, 'Choose a course without sections. Students join the others through their section.');
   if (b.action === 'section') {
     const s = await sectionFor(req.user, b.section_id ?? 0), who = people.filter((u) => u.role === 'student').map((u) => u.id);
-    const moved = await tx(async (t) => { const done = await placeStudents(t, s, who); if (done) await log(req.user.id, 'section.students', `${done} students moved to ${s.department} ${s.name}`, t); return done; });
+    const moved = await tx(async (t) => { const done = await placeStudents(t, s, who); if (done) await log(req.user.id, 'section.students', `${done} students moved to ${fullName(s)}`, t); return done; });
     return res.json({ changed: moved, skipped: b.ids.length - moved });
   }
   const ids = people.filter((u) => b.action !== 'enrol' || u.role === 'student').map((u) => u.id);

@@ -23,7 +23,7 @@ export const apart = Boolean(AWAY);
 // answer replaces it. Signing out deletes it all. Marks and answers of students, papers and whatever looks suspicious are never
 // written down: those pages are remembered only until this tab is closed.
 const KEEP = /^\/(me\/(dashboard|tests|calendar|notifications|account|security|growth)|today|teach\/dashboard|courses(\?(brief=yes|search=(&archived=&department=)?))?|classes|assessments|assignments|auth\/config|admin\/(overview\?department=|departments|system|bin|users\?status=&search=&department=&section=&role=\w+|activity\?role=&area=&day=&search=)|reports\/tests\?course=&search=&from=&to=)$/;
-const TAB = /^\/(checks|reports\/\w+(\?|$)|courses\/\d+$|admin\/departments\/\d+$|admin\/users\/\d+\/profile$)/;
+const TAB = /^\/(checks|reports\/\w+(\?|$)|courses\/\d+$|admin\/departments\/\d+$|admin\/users\/\d+\/profile$|admin\/users\?role=student&section=\d+$)/;
 // A copy counts only for the version of the website that made it: a new version may expect other fields.
 const MADE_BY = import.meta.env.VITE_BUILD ?? 'dev', WEEK = 7 * 864e5, DAY = 864e5, seen = new Map();
 const keptFor = (path) => (/^\/admin\/(users|activity|bin)/.test(path) ? DAY : WEEK); // names of other people: a day

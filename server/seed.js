@@ -301,9 +301,7 @@ export async function removeDemo(c) {
   await run(`delete from activity where user_id in ${P} or (user_id is null and action = 'system')`);
   await run(`delete from users where id in ${P}`);
   await run("update courses set description = '' where description = 'Planned for next semester. No teacher has been chosen yet.'");
-  // A sample department or section that somebody uses by now stays.
-  await c.query(`delete from sections s using departments d, jsonb_to_recordset($1::jsonb) as x(code text, name text) where d.id = s.department_id and x.code = d.code and x.name = s.name
-    and not exists (select 1 from users where section_id = s.id) and not exists (select 1 from batches where section_id = s.id)`, [JSON.stringify(COLLEGE.flatMap((d) => Object.keys(d.sections).map((name) => ({ code: d.code, name }))))]);
+  // A sample department that somebody uses by now stays, with the sections that every department has.
   await q(`delete from departments d where code = any($1) and $2::text[] is not null and not exists (select 1 from users where department_id = d.id) and not exists (select 1 from courses where department_id = d.id)`);
   return true;
 }
