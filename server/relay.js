@@ -25,7 +25,7 @@ r.post('/relay/chat/completions', (req, _res, next) => {
 }, rateLimit({ windowMs: 24 * 3600_000, limit: Number(process.env.RELAY_DAILY_LIMIT || 200), keyGenerator: () => 'demo', standardHeaders: true, legacyHeaders: false, message: { error: 'The demo has used its AI requests for today.' } }), express.json({ limit: '7mb' }), async (req, res) => {
   const b = check(Ask, req.body); await init(); await loadSettings();
   if (!aiReady()) fail(503, 'No AI key is set.');
-  let got; try { got = await chat(b.messages, { json: Boolean(b.response_format) }); } catch (e) { console.error('relay:', e.message); fail(502, 'The AI service did not answer.'); }
+  let got; try { got = await chat(b.messages, { json: Boolean(b.response_format), soon: 7000 }); } catch (e) { console.error('relay:', e.message); fail(502, 'The AI service did not answer.'); }
   res.json({ model: got.model, choices: [{ message: { role: 'assistant', content: got.text } }] });
 });
 export default r;

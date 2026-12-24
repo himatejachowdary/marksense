@@ -112,7 +112,7 @@ ${wish ? `The teacher also asks: ${wish}\n` : ''}${twin && !more ? `Others write
       let drafts, by;
       for (let attempt = 1; !drafts; attempt++) {
         try {
-          const got = await chat([{ role: 'system', content: system }, { role: 'user', content: user }], { json: true, within: 20_000 + 2000 * slots.length, soon: 7000 + 700 * slots.length });
+          const got = await chat([{ role: 'system', content: system }, { role: 'user', content: user }], { json: true, within: 20_000 + 2000 * slots.length, soon: 5000 + 600 * slots.length });
           const usable = parseDrafts(got.text, { sourceText, count: slots.length, topics: per.map(([t]) => t), level }).filter((d) => !seen.has(norm(d.question)));
           if (!usable.length) throw new Error('no usable questions in the reply');
           drafts = usable; by = got.model;

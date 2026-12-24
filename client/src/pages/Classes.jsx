@@ -1,19 +1,25 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, forInput, plural, post, timeOnly, useLoad } from '../api.js';
-import { Avatar, ConfirmButton, Empty, Field, Load, Mark, Modal, Stats, Title, useAction } from '../ui.jsx';
+import { Avatar, ConfirmButton, Empty, Field, Load, Mark, Modal, Stats, Title, useAction, useToast } from '../ui.jsx';
 import { useUser } from '../session.jsx';
 import { SectionPicker, useSections } from '../sections.jsx';
 
 export const STATUS = { present: 'Present', late: 'Late', absent: 'Absent', excused: 'Excused' };
 const ends = (k) => +new Date(k.starts_at) + k.duration_min * 60_000;
 const DayTile = ({ at }) => { const d = new Date(at); return <time dateTime={d.toISOString()}><b>{d.getDate()}</b><span>{d.toLocaleDateString('en-IN', { month: 'short' })}</span></time>; };
+/** Opens the meeting of a class. The sample classes have an address that cannot exist, so they say so instead of opening a dead page. */
+function JoinLink({ link, main }) {
+  const toast = useToast(), look = `btn small ${main ? 'primary' : ''}`;
+  if (/^https:\/\/meet\.example\.com\//.test(link)) return <button type="button" className={look} onClick={() => toast('This is a sample class, so there is no meeting to open.')}>Join online</button>;
+  return <a className={look} href={link} target="_blank" rel="noopener noreferrer">Join online</a>;
+}
 /** Classes as an agenda. Used on the Classes page, inside a course and on the first pages. */
 export function Agenda({ list, staff, now, onEdit, onDone }) {
   const t = Date.now();
   return <ul className={`agenda ${now ? 'now' : ''}`}>{list.map((k) => { const started = +new Date(k.starts_at) - 15 * 60_000 < t, over = ends(k) < t; return <li key={k.id}><DayTile at={k.starts_at} />
     <div><b>{k.title}</b><small>{k.code} · {new Date(k.starts_at).toLocaleDateString('en-IN', { weekday: 'long' })} {timeOnly(k.starts_at)} to {timeOnly(ends(k))}{k.place && ` · ${k.place}`}{k.batch && ` · ${k.batch}`}</small></div>
-    <span className="right">{!over && started && <span className="tag open">Now</span>}{k.link && !over && <a className={`btn small ${started ? 'primary' : ''}`} href={k.link} target="_blank" rel="noopener noreferrer">Join online</a>}
+    <span className="right">{!over && started && <span className="tag open">Now</span>}{k.link && !over && <JoinLink link={k.link} main={started} />}
       {staff ? <>{started && (k.marked ? <Link className="btn small" to={`/classes/${k.id}`}>{k.came} of {k.expected} came</Link> : <Link className="btn small primary" to={`/classes/${k.id}`}>Take attendance</Link>)}{onEdit && !over && <button className="btn small" onClick={() => onEdit(k)}>Edit</button>}
         {onDone && !started && <ConfirmButton className="btn small danger-text" danger title="Remove this class?" text="It disappears from the timetable of every student." yes="Remove class" onYes={async () => { await api(`/classes/${k.id}`, { method: 'DELETE' }); onDone(); }}>Remove</ConfirmButton>}</>
         : over && <span className={k.mine === 'absent' ? 'fail' : k.mine ? 'pass' : 'muted'}>{STATUS[k.mine] ?? 'Not recorded yet'}</span>}</span></li>; })}</ul>;
