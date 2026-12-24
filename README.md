@@ -316,6 +316,7 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 - The assignment names three roles (admin, instructor, student) and not the place they work in. I designed it for a college: departments, four years, sections, and one instructor for each subject and section. The three roles and their rights stay as the assignment describes them. A head of department is an admin whose rights end at one department.
 - Four years with the sections Alpha to Sigma are my choice, because Section 7 leaves the structure to the candidate. An email address and a roll number belong to one person in the whole college.
 - I added the features beyond the mandatory list after that list was complete, as Section 7 allows.
+- Database: the assignment lists PostgreSQL, MySQL and MongoDB, and DIGIT IT told me that Firebase may be used as well. I use both: Firestore keeps the data, and PostgreSQL runs every query and rule.
 - One attempt per student and test, unless the instructor allows up to five or gives one student another. The best paper counts, in every average and report. Unanswered questions count as wrong.
 - Negative marks reduce the test score, never below zero, but not the topic percentage.
 - Instructors see scores immediately. Students see them after release.

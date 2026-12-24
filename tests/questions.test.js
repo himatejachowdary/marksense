@@ -1,6 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { recommendations } from '../server/analytics.js';
 import { boot } from './helpers.js';
 import { parseDrafts } from '../server/drafts.js';
 
@@ -127,6 +128,18 @@ test('unusable or repeated model output is dropped', () => {
     ['Generated question number 1?'],
   );
 });
+test('49.9% brings a recommendation, 50% does not', async () => {
+  const [low, edge] = (await student.get('/me/dashboard')).data.mastery;
+  const found = await recommendations(0, [
+    { ...low, pct: 49.9 },
+    { ...edge, pct: 50 },
+  ]);
+  assert.deepEqual(
+    found.map((r) => r.topic_id),
+    [low.topic_id],
+  );
+});
+
 test('every topic under 50% brings recommendations, counted from released records', async () => {
   const d = (await student.get('/me/dashboard')).data;
   const weak = d.mastery
