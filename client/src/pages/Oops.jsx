@@ -1,6 +1,6 @@
 import { Component, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useServer } from '../api.js';
+import { dropCopies, useServer } from '../api.js';
 import { Logo } from '../session.jsx';
 
 // Every page for when something is missing or went wrong, in one place.
@@ -32,6 +32,8 @@ export function Elsewhere({ login }) {
 export class Safety extends Component {
   state = { broken: false };
   static getDerivedStateFromError() { return { broken: true }; }
+  /** The reason can be a copy this browser kept. Without it, the page gets one more try by itself. */
+  componentDidCatch() { dropCopies(); if (this.again !== this.props.at) { this.again = this.props.at; this.setState({ broken: false }); } }
   componentDidUpdate(old) { if (this.state.broken && old.at !== this.props.at) this.setState({ broken: false }); }
   render() {
     if (!this.state.broken) return this.props.children;

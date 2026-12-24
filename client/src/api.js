@@ -24,20 +24,23 @@ export const apart = Boolean(AWAY);
 // written down: those pages are remembered only until this tab is closed.
 const KEEP = /^\/(me\/(dashboard|tests|calendar|notifications|account|security|growth)|today|teach\/dashboard|courses(\?(brief=yes|search=(&archived=&department=)?))?|classes|assessments|assignments|auth\/config|admin\/(overview\?department=|departments|system|bin|users\?status=&search=&department=&section=&role=\w+|activity\?role=&area=&day=&search=)|reports\/tests\?course=&search=&from=&to=)$/;
 const TAB = /^\/(checks|reports\/\w+(\?|$)|courses\/\d+$|admin\/departments\/\d+$|admin\/users\/\d+\/profile$)/;
-const WEEK = 7 * 864e5, DAY = 864e5, seen = new Map();
+// A copy counts only for the version of the website that made it: a new version may expect other fields.
+const MADE_BY = import.meta.env.VITE_BUILD ?? 'dev', WEEK = 7 * 864e5, DAY = 864e5, seen = new Map();
 const keptFor = (path) => (/^\/admin\/(users|activity|bin)/.test(path) ? DAY : WEEK); // names of other people: a day
 function recall(path) {
   if (!path) return null;
   if (seen.has(path)) return seen.get(path);
   if (!KEEP.test(path)) return null;
-  try { const x = JSON.parse(localStorage.getItem(`seen ${path}`)); return x && Date.now() - x.at < keptFor(path) ? x.data : null; } catch { return null; }
+  try { const x = JSON.parse(localStorage.getItem(`seen ${path}`)); return x && x.by === MADE_BY && Date.now() - x.at < keptFor(path) ? x.data : null; } catch { return null; }
 }
 function keep(path, data) {
   const disk = KEEP.test(path);
   if (!lastUser() || !(disk || TAB.test(path))) return;
   seen.set(path, data);
-  if (disk) try { localStorage.setItem(`seen ${path}`, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full or switched off */ }
+  if (disk) try { localStorage.setItem(`seen ${path}`, JSON.stringify({ at: Date.now(), by: MADE_BY, data })); } catch { /* storage full or switched off */ }
 }
+/** After a mistake on a page: it should not start from the same copy again. */
+export function dropCopies() { seen.clear(); for (const k of Object.keys(localStorage)) if (k.startsWith('seen ')) localStorage.removeItem(k); }
 export const lastUser = () => { try { return JSON.parse(localStorage.getItem('who')); } catch { return null; } };
 export const keepUser = (u) => { try { if (lastUser()?.id !== u.id) forgetSeen(); localStorage.setItem('who', JSON.stringify(u)); } catch { /* as above */ } };
 function forgetSeen() { seen.clear(); for (const k of Object.keys(localStorage)) if (k === 'who' || k.startsWith('seen ')) localStorage.removeItem(k); }

@@ -69,6 +69,8 @@ function App() {
   if (!user) return <BrowserRouter><Routes><Route path="/" element={demoSite ? <Demo onLogin={know} /> : <Landing />} /><Route path="/demo" element={demoHere ? <Demo onLogin={know} /> : <Away to={demoUrl} />} />{['privacy', 'terms', 'cookies'].map((p) => <Route key={p} path={`/${p}`} element={<Legal page={p} />} />)}<Route path="/verify" element={<Verify />} /><Route path="/verify/:code" element={<Verify />} /><Route path="/forgot-password" element={<ForgotPassword />} /><Route path="/set-password" element={<SetPassword />} /><Route path="*" element={<Elsewhere login={<Login onLogin={know} />} />} /></Routes></BrowserRouter>;
   // At another address the session ends by forgetting it here, so nobody waits for the server.
   const logout = async () => { const told = post('/auth/logout').catch(() => {}); if (!apart) await told; forget(); setUser(null); window.history.replaceState(null, '', '/'); };
+  // "Try demo" again, to look in as somebody else: the choice of roles, also for those who are signed in already.
+  if (window.location.pathname === '/demo') return <BrowserRouter>{demoHere ? <Demo onLogin={know} /> : <Away to={demoUrl} />}</BrowserRouter>;
   if (user.must_change_password) return <BrowserRouter><FirstPassword user={user} onLogout={logout} onDone={async () => know(await api('/auth/me'))} /></BrowserRouter>;
   return <Suspense fallback={<Opening />}><Inside user={user} onLogout={logout} theme={theme} setTheme={chooseTheme} /></Suspense>;
 }
