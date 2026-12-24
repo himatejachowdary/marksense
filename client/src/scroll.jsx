@@ -10,15 +10,21 @@ export function SmoothScroll() {
     lenis = new Lenis({ autoRaf: true, autoToggle: true, allowNestedScroll: true, stopInertiaOnNavigate: true });
     // Links within the page glide. The browser would jump first, so its own move is cancelled here.
     const onClick = (e) => {
-      const a = e.target.closest?.('a[href^="#"]'), target = a && document.getElementById(a.hash.slice(1));
+      const a = e.target.closest?.('a[href^="#"]'),
+        target = a && document.getElementById(a.hash.slice(1));
       if (!target || a.classList.contains('skip') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
       e.preventDefault();
       if (window.location.hash !== a.hash) window.history.pushState(window.history.state, '', a.hash);
-      target.tabIndex = -1; target.focus({ preventScroll: true }); // so Tab continues from there
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true }); // so Tab continues from there
       lenis.scrollTo(target, { duration: 1.1 });
     };
     document.addEventListener('click', onClick);
-    return () => { document.removeEventListener('click', onClick); lenis.destroy(); lenis = null; };
+    return () => {
+      document.removeEventListener('click', onClick);
+      lenis.destroy();
+      lenis = null;
+    };
   }, []);
   return null;
 }

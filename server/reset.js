@@ -3,7 +3,10 @@ import './local.js';
 import fs from 'node:fs';
 import { init, close } from './db.js';
 
-if (process.env.FIRESTORE === 'on') { console.error('This command is for a local database. To renew the data online, see docs/DEPLOY.md.'); process.exit(1); }
+if (process.env.FIRESTORE === 'on') {
+  console.error('This command is for a local database. To renew the data online, see docs/DEPLOY.md.');
+  process.exit(1);
+}
 if (process.env.DATABASE_URL) {
   if (!process.argv.includes('--yes')) {
     console.error('This erases every table in DATABASE_URL. Run again with:  npm run db:reset -- --yes');

@@ -19,19 +19,71 @@ export default function Demo({ onLogin }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
   const open = async (name) => {
-    setBusy(name); setError('');
-    try { const u = await post('/auth/login', { email: `${name}@marksense.test`, password: PASSWORD, remember: false }, { twice: true }); window.history.replaceState(null, '', '/'); return onLogin(u); }
-    catch (x) { setError(x.message); }
+    setBusy(name);
+    setError('');
+    try {
+      const u = await post(
+        '/auth/login',
+        { email: `${name}@marksense.test`, password: PASSWORD, remember: false },
+        { twice: true },
+      );
+      window.history.replaceState(null, '', '/');
+      return onLogin(u);
+    } catch (x) {
+      setError(x.message);
+    }
     setBusy(null);
   };
-  return <AuthPage title="Try the demo" intro="A sample college with made-up people and results. Who do you want to be?" corner={demoSite ? <a href={mainSite}><ArrowLeft size={16} aria-hidden="true" /> Website</a> : undefined}>
-    <ul className="demo-roles">{ROLES.map(([name, role, what]) => <li key={name}><button type="button" disabled={Boolean(busy)} aria-busy={busy === name} onClick={() => open(name)}>
-      <span><b>{role}</b><small>{busy === name ? 'Opening…' : what}</small></span><ChevronRight size={18} aria-hidden="true" /></button></li>)}</ul>
-    {busy && <p className="auth-note"><Waking /></p>}
-    <Problem>{error}</Problem>
-    <details className="demo-keys"><summary>Emails and password</summary>
-      <dl>{ROLES.map(([name, role]) => <div key={name}><dt>{role}</dt><dd>{name}@marksense.test</dd></div>)}<div><dt>Password for all</dt><dd>{PASSWORD}</dd></div></dl>
-      <p>To type them yourself, use the <Link to="/login">login page</Link> of this demo.</p></details>
-    <p className="auth-note">Try anything you like. The demo starts afresh after a quiet while.</p>
-  </AuthPage>;
+  return (
+    <AuthPage
+      title="Try the demo"
+      intro="A sample college with made-up people and results. Who do you want to be?"
+      corner={
+        demoSite ? (
+          <a href={mainSite}>
+            <ArrowLeft size={16} aria-hidden="true" /> Website
+          </a>
+        ) : undefined
+      }
+    >
+      <ul className="demo-roles">
+        {ROLES.map(([name, role, what]) => (
+          <li key={name}>
+            <button type="button" disabled={Boolean(busy)} aria-busy={busy === name} onClick={() => open(name)}>
+              <span>
+                <b>{role}</b>
+                <small>{busy === name ? 'Opening…' : what}</small>
+              </span>
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {busy && (
+        <p className="auth-note">
+          <Waking />
+        </p>
+      )}
+      <Problem>{error}</Problem>
+      <details className="demo-keys">
+        <summary>Emails and password</summary>
+        <dl>
+          {ROLES.map(([name, role]) => (
+            <div key={name}>
+              <dt>{role}</dt>
+              <dd>{name}@marksense.test</dd>
+            </div>
+          ))}
+          <div>
+            <dt>Password for all</dt>
+            <dd>{PASSWORD}</dd>
+          </div>
+        </dl>
+        <p>
+          To type them yourself, use the <Link to="/login">login page</Link> of this demo.
+        </p>
+      </details>
+      <p className="auth-note">Try anything you like. The demo starts afresh after a quiet while.</p>
+    </AuthPage>
+  );
 }

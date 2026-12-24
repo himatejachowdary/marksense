@@ -275,19 +275,26 @@ group by t.student_id, s.course_id, s.id, s.released, t.submitted_at, q.topic_id
 
 /** Changes made after the first release. Safe to run at every start, on new and on existing databases. */
 export const UPGRADE = `
-alter table users add column if not exists linked_uid text; -- the ADMIN_FIREBASE_UID that was last applied to this account
-alter table users add column if not exists mail_off boolean not null default false; -- no course emails; security emails always go out
+-- the ADMIN_FIREBASE_UID that was last applied to this account
+alter table users add column if not exists linked_uid text;
+-- no course emails; security emails always go out
+alter table users add column if not exists mail_off boolean not null default false;
 alter table users add column if not exists reset_hash text; -- the link in a password email, hashed; it works once
 alter table users add column if not exists reset_until timestamptz;
 alter table users add column if not exists reset_sent timestamptz;
-alter table users add column if not exists mail_on boolean not null default false; -- sign-in codes by email, sent to code_email
+-- sign-in codes by email, sent to code_email
+alter table users add column if not exists mail_on boolean not null default false;
 alter table users add column if not exists code_email text;
 alter table users add column if not exists mail_to text;   -- where the last code went
 alter table users add column if not exists mail_code text; -- hashed
 alter table users add column if not exists mail_tries int not null default 0;
 alter table users add column if not exists mail_at timestamptz;
 do $$ begin
-  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'users' and column_name = 'demo') then
+  if not exists (
+    select 1
+    from information_schema.columns
+    where table_schema = current_schema() and table_name = 'users' and column_name = 'demo'
+  ) then
     -- demo: fictional people, and everyone added by the public demo admin. That admin can manage only these.
     alter table users add column demo boolean not null default false;
     update users set demo = true where shared or email like '%@rollbook.test';
@@ -305,18 +312,24 @@ do $$ begin
     );
     create index on sign_ins (email_hash, at);
   end if;
-  if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'assessments' and column_name = 'max_attempts') then
+  if not exists (
+    select 1
+    from information_schema.columns
+    where table_schema = current_schema() and table_name = 'assessments' and column_name = 'max_attempts'
+  ) then
     alter table assessments add column max_attempts int not null default 1 check (max_attempts between 1 and 5);
     alter table assessments add column guard boolean not null default false;  -- full screen, and no copying
     -- A student may sit a test more than once if the instructor allows it. The best paper counts.
     alter table attempts drop constraint attempts_assessment_id_student_id_key;
     alter table attempts add column attempt_no int not null default 1;
-    alter table attempts add column counts boolean not null default true; -- exactly one per student and test, see recount()
+    -- exactly one per student and test, see recount()
+    alter table attempts add column counts boolean not null default true;
     alter table attempts add column voided boolean not null default false;
     alter table attempts add column review text check (review in ('cleared','cancelled'));
     alter table attempts add column review_note text;
     alter table attempts add column reviewed_by int references users(id) on delete set null;
-    alter table attempts add column device text;               -- random mark of the browser that opened the paper, hashed
+    -- random mark of the browser that opened the paper, hashed
+    alter table attempts add column device text;
     alter table attempts add unique (assessment_id, student_id, attempt_no);
     create unique index one_open_paper on attempts (assessment_id, student_id) where submitted_at is null;
     create unique index one_paper_counts on attempts (assessment_id, student_id) where counts;
@@ -334,7 +347,8 @@ do $$ begin
       at timestamptz not null default now()
     );
     create index on attempt_events (attempt_id);
-    alter table material_views add column pct int not null default 0 check (pct between 0 and 100); -- how far a note was read
+    -- how far a note was read
+    alter table material_views add column pct int not null default 0 check (pct between 0 and 100);
     update material_views set pct = 100;
     drop view topic_scores; drop view assessment_state;
 -- Where each assessment is in its life, and whether students may see answers.
@@ -490,7 +504,10 @@ group by t.student_id, s.course_id, s.id, s.released, t.submitted_at, q.topic_id
     alter table announcements add column batch_id int references batches(id) on delete cascade;
     alter table polls add column batch_id int references batches(id) on delete cascade;
     alter table doubts add column batch_id int references batches(id) on delete set null;
-    update doubts d set batch_id = e.batch_id from enrollments e where e.course_id = d.course_id and e.student_id = d.author_id;
+    update doubts d
+    set batch_id = e.batch_id
+    from enrollments e
+    where e.course_id = d.course_id and e.student_id = d.author_id;
   end if;
 end $$;
 
@@ -500,7 +517,10 @@ end $$;
 -- All sections of a course: main admins, the head of its department, and a teacher who has the whole course.
 create or replace function whole_course(uid int, cid int) returns boolean language sql stable as $f$
   select exists (select 1 from users u, courses c where u.id = uid and c.id = cid and
-    ((u.role = 'admin' and (u.department_id is null or u.department_id = c.department_id)) or (u.role in ('instructor','admin') and c.instructor_id = uid))) $f$;
+    (
+      (u.role = 'admin' and (u.department_id is null or u.department_id = c.department_id))
+        or (u.role in ('instructor','admin') and c.instructor_id = uid)
+    )) $f$;
 create or replace function sees_course(uid int, cid int) returns boolean language sql stable as $f$
   select whole_course(uid, cid) or exists (select 1 from batches b where b.course_id = cid and b.instructor_id = uid)
     or exists (select 1 from enrollments e where e.course_id = cid and e.student_id = uid) $f$;
@@ -510,39 +530,83 @@ create or replace function sees_batch(uid int, cid int, bid int) returns boolean
     or exists (select 1 from batches b where b.id = bid and b.instructor_id = uid)
     or exists (select 1 from enrollments e where e.course_id = cid and e.student_id = uid and e.batch_id = bid) end $f$;
 -- One student's marks and work in one course. only_batch narrows it down to one section; 0 means all.
-create or replace function sees_seat(uid int, cid int, sid int, only_batch int default 0) returns boolean language sql stable as $f$
-  select (uid = sid or whole_course(uid, cid) or exists (select 1 from enrollments e join batches b on b.id = e.batch_id where e.course_id = cid and e.student_id = sid and b.instructor_id = uid))
-    and (only_batch = 0 or exists (select 1 from enrollments e where e.course_id = cid and e.student_id = sid and e.batch_id = only_batch)) $f$;
+create
+  or replace function sees_seat(
+    uid int, cid int, sid int, only_batch int default 0
+  ) returns boolean language sql stable as $f$
+  select (
+    uid = sid or whole_course(uid, cid)
+      or exists (
+        select 1
+        from enrollments e
+        join batches b on b.id = e.batch_id
+        where e.course_id = cid and e.student_id = sid and b.instructor_id = uid
+      )
+  )
+    and (
+      only_batch = 0
+        or exists (
+          select 1
+          from enrollments e
+          where e.course_id = cid and e.student_id = sid and e.batch_id = only_batch
+        )
+    ) $f$;
 create or replace function test_for(aid int, bid int) returns boolean language sql stable as $f$
-  select not exists (select 1 from assessment_batches x where x.assessment_id = aid) or exists (select 1 from assessment_batches x where x.assessment_id = aid and x.batch_id = bid) $f$;
+  select not exists (select 1 from assessment_batches x where x.assessment_id = aid)
+    or exists (select 1 from assessment_batches x where x.assessment_id = aid and x.batch_id = bid) $f$;
 create or replace function sees_test(uid int, aid int) returns boolean language sql stable as $f$
   select exists (select 1 from assessments a where a.id = aid and case when exists (select 1 from assessment_batches x where x.assessment_id = aid)
-    then exists (select 1 from assessment_batches x where x.assessment_id = aid and sees_batch(uid, a.course_id, x.batch_id)) else sees_course(uid, a.course_id) end) $f$;
+    then exists (
+      select 1
+      from assessment_batches x
+      where x.assessment_id = aid and sees_batch(uid, a.course_id, x.batch_id)
+    ) else sees_course(uid, a.course_id) end) $f$;
 -- Which people an admin manages. The public demo admins reach fictional people only.
 create or replace function sees_person(uid int, pid int) returns boolean language sql stable as $f$
-  select exists (select 1 from users a, users p where a.id = uid and p.id = pid and a.role = 'admin' and (p.demo or not a.shared) and (a.department_id is null or a.department_id = p.department_id)) $f$;
+  select exists (
+    select 1
+    from users a, users p
+    where a.id = uid and p.id = pid and a.role = 'admin' and (p.demo or not a.shared)
+      and (a.department_id is null or a.department_id = p.department_id)
+  ) $f$;
 -- Who stands in front of the class. An admin may teach too, and sees more than that, so this is asked separately.
 -- Without a section, or with a null one, it is about the course as a whole.
 create or replace function teaches_in(uid int, cid int, bid int default null) returns boolean language sql stable as $f$
   select exists (select 1 from courses c where c.id = cid and c.instructor_id = uid)
-    or exists (select 1 from batches b where b.course_id = cid and b.instructor_id = uid and (bid is null or b.id = bid)) $f$;
+    or exists (
+      select 1
+      from batches b
+      where b.course_id = cid and b.instructor_id = uid and (bid is null or b.id = bid)
+    ) $f$;
 create or replace function is_teacher(pid int) returns boolean language sql stable as $f$
   select exists (select 1 from users p where p.id = pid and (p.role = 'instructor'
     or (p.role = 'admin' and exists (select 1 from courses c where not c.archived and teaches_in(pid, c.id))))) $f$;
 -- The teacher a student has, or all teachers of a course for staff.
 create or replace function teachers_of(uid int, cid int) returns text language sql stable as $f$
   select coalesce((select u.name from enrollments e join batches b on b.id = e.batch_id join users u on u.id = b.instructor_id where e.course_id = cid and e.student_id = uid),
-    (select string_agg(distinct u.name, ', ') from batches b join users u on u.id = b.instructor_id where b.course_id = cid and sees_batch(uid, cid, b.id) and not exists (select 1 from enrollments e where e.course_id = cid and e.student_id = uid)),
+    (
+      select string_agg(distinct u.name, ', ')
+      from batches b
+      join users u on u.id = b.instructor_id
+      where b.course_id = cid and sees_batch(uid, cid, b.id)
+        and not exists (select 1 from enrollments e where e.course_id = cid and e.student_id = uid)
+    ),
     (select u.name from courses c join users u on u.id = c.instructor_id where c.id = cid)) $f$;
-alter table enrollments add column if not exists told boolean not null default true; -- was the student emailed about this course?
+-- was the student emailed about this course?
+alter table enrollments add column if not exists told boolean not null default true;
 alter table enrollments alter column told set default false;
 alter table attempts add column if not exists score_was double precision; -- the marks before an instructor changed them
 alter table attempts add column if not exists marks_note text;
-alter table assignments add column if not exists questions jsonb not null default '[]'; -- [{ text, marks, guide }]; empty for one free task
+-- [{ text, marks, guide }]; empty for one free task
+alter table assignments add column if not exists questions jsonb not null default '[]';
 alter table submissions add column if not exists answers jsonb not null default '[]'; -- one text for each question
 alter table submissions add column if not exists points jsonb; -- marks for each question
 do $f$ begin
-  if not exists (select 1 from information_schema.columns where table_name='batches' and column_name='told_to' and table_schema=current_schema()) then
+  if not exists (
+    select 1
+    from information_schema.columns
+    where table_name='batches' and column_name='told_to' and table_schema=current_schema()
+  ) then
     alter table batches add column told_to int; alter table courses add column told_to int;
     update batches set told_to=instructor_id; update courses set told_to=instructor_id;
   end if;
@@ -556,30 +620,51 @@ alter table questions drop constraint if exists questions_options_check;
 alter table questions drop constraint if exists questions_correct_check;
 alter table questions drop constraint if exists questions_answer_fits;
 alter table questions add constraint questions_answer_fits check (coalesce(case kind
-  when 'single' then jsonb_array_length(options) between 2 and 6 and correct between 0 and jsonb_array_length(options) - 1
+  when 'single' then jsonb_array_length(options) between 2 and 6
+    and correct between 0 and jsonb_array_length(options) - 1
   when 'multi' then jsonb_array_length(options) between 3 and 6 and jsonb_typeof(key) = 'array'
   when 'number' then jsonb_array_length(options) = 0 and jsonb_typeof(key->'value') = 'number' end, false));
-alter table assessments drop constraint if exists assessments_duration_min_check; -- the teacher chooses the time, up to a whole day
+-- the teacher chooses the time, up to a whole day
+alter table assessments drop constraint if exists assessments_duration_min_check;
 alter table assessments add constraint assessments_duration_min_check check (duration_min between 1 and 1440);
 alter table answers drop constraint if exists answers_chosen_check;
-alter table answers add column if not exists reply jsonb;                     -- the answer to a multi ([0,2]) or number (3.5) question
-alter table answers add column if not exists seconds int not null default 0;  -- how long this question was on the screen
+-- the answer to a multi ([0,2]) or number (3.5) question
+alter table answers add column if not exists reply jsonb;
+-- how long this question was on the screen
+alter table answers add column if not exists seconds int not null default 0;
 alter table practice_answers alter column chosen drop not null;
 alter table practice_answers add column if not exists reply jsonb;
 -- One place decides what is right. Tests, practice and the sample data all ask it.
-create or replace function is_right(kind text, correct int, key jsonb, chosen int, reply jsonb) returns boolean language sql immutable as $f$
+create
+  or replace function is_right(
+    kind text, correct int, key jsonb, chosen int, reply jsonb
+  ) returns boolean language sql immutable as $f$
   select coalesce(case kind when 'single' then chosen = correct when 'multi' then reply @> key and reply <@ key
-    when 'number' then abs((reply #>> '{}')::float8 - (key->>'value')::float8) <= coalesce((key->>'within')::float8, 0) + 1e-9 end, false) $f$;
+    when 'number' then abs(
+      (reply #>> '{}')::float8 - (key->>'value')::float8
+    ) <= coalesce((key->>'within')::float8, 0) + 1e-9 end,
+      false) $f$;
 -- The share of a question with several right options that was found, as long as nothing wrong was ticked.
 create or replace function share_right(kind text, key jsonb, reply jsonb) returns float8 language sql immutable as $f$
-  select coalesce(case when kind = 'multi' then case when reply <@ key then jsonb_array_length(reply)::float8 / jsonb_array_length(key) end end, 0) $f$;
+  select coalesce(
+    case
+      when kind = 'multi'
+        then case when reply <@ key then jsonb_array_length(reply)::float8 / jsonb_array_length(key) end
+    end,
+      0
+  ) $f$;
 
-alter table assessments add column if not exists partial boolean not null default false;    -- marks for a part of the right options
-alter table assessments add column if not exists draw int check (draw between 1 and 100);   -- each student gets this many of the questions
-alter table assessments add column if not exists entry_code text;                           -- said aloud in the room; needed to start
-alter table assessments add column if not exists one_way boolean not null default false;    -- one question at a time, no way back
+-- marks for a part of the right options
+alter table assessments add column if not exists partial boolean not null default false;
+-- each student gets this many of the questions
+alter table assessments add column if not exists draw int check (draw between 1 and 100);
+-- said aloud in the room; needed to start
+alter table assessments add column if not exists entry_code text;
+-- one question at a time, no way back
+alter table assessments add column if not exists one_way boolean not null default false;
 alter table assessments add column if not exists calculator boolean not null default false;
-alter table attempts add column if not exists place int not null default 0;                 -- one_way: which question is open now
+-- one_way: which question is open now
+alter table attempts add column if not exists place int not null default 0;
 
 drop view if exists topic_scores; drop view if exists assessment_state;
 -- Where each assessment is in its life, and whether students may see answers. question_count is what one student gets.
@@ -593,7 +678,11 @@ select a.*,
     (a.released_at is not null or a.release_mode = 'on_close')) as released,
   (select least(a.draw, count(*))::int from assessment_questions x where x.assessment_id = a.id) as question_count,
   (select count(*)::int from assessment_questions x where x.assessment_id = a.id) as pool_count,
-  (select coalesce(case when a.draw < count(*) then a.draw * max(marks) else sum(marks) end, 0)::int from assessment_questions x where x.assessment_id = a.id) as total_marks
+  (
+    select coalesce(case when a.draw < count(*) then a.draw * max(marks) else sum(marks) end, 0)::int
+    from assessment_questions x
+    where x.assessment_id = a.id
+  ) as total_marks
 from assessments a;
 
 -- Every topic percentage in the product comes from this one view. It counts the questions this student got.
@@ -630,7 +719,8 @@ create table if not exists work_matches (
   check (a < b)
 );
 create index if not exists work_matches_b on work_matches (b);
-create table if not exists settings ( -- what the main admin sets on the System page. Secrets are encrypted, see twostep.js
+-- what the main admin sets on the System page. Secrets are encrypted, see twostep.js
+create table if not exists settings (
   id text primary key,
   value text not null,
   hint text not null default '',
@@ -638,17 +728,29 @@ create table if not exists settings ( -- what the main admin sets on the System 
   changed_at timestamptz not null default now()
 );
 -- A section belongs to a year of a department, so each year can have its own Alpha.
-alter table departments add column if not exists usual_sections boolean not null default false; -- has it been given the usual ones? See years.js
+-- has it been given the usual ones? See years.js
+alter table departments add column if not exists usual_sections boolean not null default false;
 alter table sections drop constraint if exists sections_department_id_name_key;
 do $f$ begin
-  if not exists (select 1 from pg_constraint where conname='sections_one_name' and connamespace=current_schema()::regnamespace) then
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname='sections_one_name' and connamespace=current_schema()::regnamespace
+  ) then
     alter table sections add constraint sections_one_name unique (department_id, year, name);
   end if;
 end $f$;
-create or replace function year_name(y int) returns text language sql immutable as $f$ select y || case y when 1 then 'st' when 2 then 'nd' when 3 then 'rd' else 'th' end || ' year' $f$;
-create or replace function section_name(sid int) returns text language sql stable as $f$ select name || ', ' || year_name(year) from sections where id = sid $f$;
+create or replace function year_name(y int) returns text language sql immutable as $f$
+select y || case y when 1 then 'st' when 2 then 'nd' when 3 then 'rd' else 'th' end || ' year' $f$;
+create or replace function section_name(sid int) returns text language sql stable as $f$
+select name || ', ' || year_name(year)
+from sections
+where id = sid $f$;
 -- Alpha, Beta, Gamma, Delta, Sigma, then all others by name.
-create or replace function section_order(n text) returns text language sql immutable as $f$ select coalesce(array_position(array['alpha','beta','gamma','delta','sigma'], lower(n))::text, '9' || lower(n)) $f$;
+create or replace function section_order(n text) returns text language sql immutable as $f$
+select coalesce(
+  array_position(array['alpha','beta','gamma','delta','sigma'], lower(n))::text, '9' || lower(n)
+) $f$;
 create table if not exists ended_sessions ( -- signed out before their time was over, so a copy of one is worth nothing
   id text primary key,
   until timestamptz not null

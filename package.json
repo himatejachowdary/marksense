@@ -13,7 +13,9 @@
     "start": "node --env-file-if-exists=.env server/index.js",
     "blank": "node server/blank.js",
     "db:reset": "node --env-file-if-exists=.env server/reset.js",
-    "test": "node --test \"tests/*.test.js\""
+    "test": "node --test \"tests/*.test.js\"",
+    "lint": "eslint . && prettier --check client server tests eslint.config.js vite.config.js",
+    "format": "prettier --write client server tests eslint.config.js vite.config.js"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -37,8 +39,13 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@vitejs/plugin-react": "^6.4.0",
     "concurrently": "^10.1.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
     "vite": "^8.4.5"
   }
 }

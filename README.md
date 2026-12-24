@@ -55,8 +55,11 @@ Open http://localhost:5173. The first start takes about ten seconds while the de
 |---|---|
 | `npm run dev` | API on port 4000 and web app on port 5173 |
 | `npm test` | All API tests, each file on a fresh database. Set `TEST_DATABASE_URL` to use a real PostgreSQL server |
+| `npm run lint`, `npm run format` | Finds mistakes and untidy code; tidies it |
 | `npm run build` then `npm start` | Production build, everything on one port |
 | `npm run db:reset` | Deletes all data and loads the demo data again. Stop the app first |
+
+GitHub runs the tests, the lint check and the build after every push (`.github/workflows/check.yml`).
 
 To use your own PostgreSQL, Firebase project or AI provider, copy `.env.example` to `.env` and fill it in. [docs/DEPLOY.md](docs/DEPLOY.md) explains each step.
 
@@ -86,6 +89,8 @@ Express API ── checks role and ownership on every request
    ├── PostgreSQL   in memory: a working copy of Firestore, for queries and rules
    └── AI provider  question drafts and study plans; the key stays on the server
 ```
+
+New to the code? [docs/DESIGN.md](docs/DESIGN.md) has the diagrams, follows one test from start to finish, and gives the reason for each larger choice and what it costs.
 
 ### Where things are
 
