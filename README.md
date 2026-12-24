@@ -1,10 +1,21 @@
 # Marksense
 
+[![Check](https://github.com/himatejachowdary/marksense/actions/workflows/check.yml/badge.svg)](https://github.com/himatejachowdary/marksense/actions/workflows/check.yml)
+[![Live application](https://img.shields.io/badge/live-marksense.web.app-14532d)](https://marksense.web.app)
+[![React 19](https://img.shields.io/badge/React-19-14532d?logo=react&logoColor=white)](client/src)
+[![Node.js 22 or newer](https://img.shields.io/badge/Node.js-22%2B-14532d?logo=nodedotjs&logoColor=white)](server)
+[![PostgreSQL](https://img.shields.io/badge/SQL-PostgreSQL-14532d?logo=postgresql&logoColor=white)](server/schema.js)
+[![Firebase](https://img.shields.io/badge/data-Firestore-14532d?logo=firebase&logoColor=white)](server/store.js)
+
 Marksense is my project for the DIGIT IT internship technical assignment, December 2026. It is a student learning and performance analytics platform for a college. Instructors manage courses, draft questions with AI and run timed tests. Students sit them on a digital answer sheet, and every topic below 50% turns into a list of what to read and practise next.
 
 - **Candidate:** YOUR FULL NAME, YOUR ROLL NUMBER
 - **Live application:** https://marksense.web.app (choose **Try demo** to look around)
 - **Demonstration video:** ADD URL
+
+[![The starting page of Marksense](docs/images/start.webp)](https://marksense.web.app)
+
+**Contents:** [What I wanted to build](#what-i-wanted-to-build) · [A look inside](#a-look-inside) · [Test accounts](#test-accounts) · [Run it](#run-it-on-your-computer) · [Technology](#technology) · [Business rules](#how-each-business-rule-is-enforced) · [Security](#security) · [Checklist](#requirement-checklist) · [Beyond the brief](#beyond-the-brief) · [AI integration](#ai-integration) · [Assumptions](#assumptions) · [Limitations](#known-limitations) · [AI usage](#ai-usage-declaration)
 
 ## What I wanted to build
 
@@ -15,6 +26,20 @@ A mark tells a student how a test went, but not what to do next. I built Marksen
 - **A person decides, not the AI.** The AI writes questions and solves them a second time without the key. The instructor still approves each one, and chooses how many questions there are and how long the test takes.
 - **Tests are live.** The server keeps the time. The instructor can watch a running test and give more minutes, and results reach the student's open page without a refresh.
 - **Copied work is shown, not punished.** Two equal hand-ins are put side by side, and the instructor or admin decides.
+
+## A look inside
+
+All pictures show the sample college with invented people.
+
+| Student: a test with its answer sheet | Instructor: the same test, live |
+|---|---|
+| ![A question with several right answers, the clock and the answer sheet](docs/images/exam.webp) | ![Live view with the progress and time left of each student](docs/images/live.webp) |
+| **Instructor: building a paper** | **Instructor: what the class did not understand** |
+| ![Question bank beside the paper](docs/images/questions.webp) | ![Report of a test with topics and the spread of marks](docs/images/report.webp) |
+| **Two students, one text** | **Admin: years, sections and who teaches what** |
+| ![Two hand-ins side by side with the same passages marked](docs/images/compare.webp) | ![Department page with four years and five sections](docs/images/department.webp) |
+| **Student: today** | **On a phone** |
+| ![The student's first page](docs/images/student.webp) | <img src="docs/images/phone-today.webp" alt="First page on a phone" width="46%"> <img src="docs/images/phone-progress.webp" alt="Progress by topic on a phone" width="46%"> |
 
 ## Test accounts
 
@@ -344,7 +369,6 @@ If the AI service is down or over its free limit, a simple rule-based drafter bu
 - Emails can land in spam, because the free setup has no sending domain of its own.
 - Deactivating or erasing somebody ends their access here, but their sign-in record in Firebase has to be deleted in the Firebase console.
 - The sample test on the starting page is marked in the browser. The real tests never are.
-- The live view asks the server every five seconds and does not push.
 
 ## AI usage declaration
 
@@ -352,3 +376,7 @@ The assignment permits AI tools during development, and I used one.
 
 - **During development:** I worked with an AI coding assistant. It wrote much of the code, the tests, the sample data and the documentation from my instructions. I decided what to build and how it should behave: the college structure, accounts that only an admin can create, Firebase for sign-in, data and live updates, who sees what, how tests are set, and the design. I used the running site as it grew, reported what did not work, such as missing password emails, a failing admin sign-in and slow question generation, and had it changed until it did.
 - **In the application:** question drafts and changes, the second solving, papers read from photos, notes on results, study plans and answers about materials come from the configured AI model and are labelled with its name.
+
+## Using this code
+
+This repository is public so that it can be assessed. I have not given it a licence, so please ask before you use the code elsewhere. How to report a security problem is in [SECURITY.md](SECURITY.md), and how to propose a change in [CONTRIBUTING.md](CONTRIBUTING.md).
