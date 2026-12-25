@@ -2446,10 +2446,6 @@ dialog summary {
   background: var(--red-tint);
   border-radius: 8px;
 }
-.waking {
-  display: block;
-  margin-top: 6px;
-}
 .starting {
   display: grid;
   justify-items: center;
@@ -2470,6 +2466,12 @@ dialog summary {
 .starting b {
   font-weight: 600;
   font-size: 1.1rem;
+}
+.starting progress {
+  width: 220px;
+  height: 6px;
+  margin-top: 8px;
+  accent-color: var(--accent);
 }
 .starting p {
   margin: 0;

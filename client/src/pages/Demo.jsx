@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { demoSite, mainSite, post } from '../api.js';
-import { Waking } from '../ui.jsx';
 import { AuthPage, Problem } from './Login.jsx';
 
 // Fictional people of the sample college. Their password is public on purpose, and these accounts exist nowhere else.
@@ -59,11 +58,6 @@ export default function Demo({ onLogin }) {
           </li>
         ))}
       </ul>
-      {busy && (
-        <p className="auth-note">
-          <Waking />
-        </p>
-      )}
       <Problem>{error}</Problem>
       <details className="demo-keys">
         <summary>Emails and password</summary>

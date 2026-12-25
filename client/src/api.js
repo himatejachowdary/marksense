@@ -104,7 +104,8 @@ export const forget = () => {
 // no change is sent twice.
 let heard = 0,
   waking = null,
-  server = 'awake'; // awake, waking, down
+  server = 'awake', // awake, waking, down
+  asked = 0; // when the wait began
 const listeners = new Set();
 const now = (state) => {
   if (server !== state) {
@@ -112,6 +113,7 @@ const now = (state) => {
     listeners.forEach((f) => f());
   }
 };
+export const waitingSince = () => asked;
 export const useServer = () =>
   useSyncExternalStore(
     (f) => {
@@ -127,6 +129,7 @@ export function wake() {
   if (!navigator.onLine) return Promise.reject(unreachable());
   waking ??= (async () => {
     let gone = 0;
+    asked = Date.now();
     const slow = setTimeout(() => now('waking'), 1500),
       end = Date.now() + 150_000;
     try {

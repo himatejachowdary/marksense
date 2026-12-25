@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, Eye, EyeOff, LockKeyhole, User } from 'lucide-react';
 import { api, demoHere, post } from '../api.js';
-import { Field, Waking } from '../ui.jsx';
+import { Field } from '../ui.jsx';
 import { Logo } from '../session.jsx';
 import { ReadingCorner } from '../art.jsx';
 
@@ -87,11 +87,6 @@ const Submit = ({ busy, children }) => (
     <button className="btn primary auth-go" disabled={busy}>
       {busy ? 'One moment…' : children}
     </button>
-    {busy && (
-      <p className="auth-note">
-        <Waking />
-      </p>
-    )}
   </>
 );
 

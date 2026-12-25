@@ -29,7 +29,7 @@ With Brevo set, every sign-in of an admin asks for a code. For `admin@marksense.
 
 Tables are created at the first start. `SEED_DEMO` in `render.yaml` is `remove`: the online college holds real people only. Without that line, an empty database gets the sample college.
 
-A free server sleeps after 15 minutes without visitors and needs about a minute to start. Pages open meanwhile, but signing in waits for it. Open the site yourself shortly before a review.
+A free server sleeps after 15 minutes without visitors and needs about a minute to start. Pages open meanwhile, but signing in waits for it. Assessments count down while they load. Open the site yourself shortly before a review.
 
 ## 3. Website on Firebase Hosting
 The address of the API is built into the website. In PowerShell:

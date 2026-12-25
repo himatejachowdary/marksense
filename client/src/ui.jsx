@@ -435,17 +435,3 @@ export function Bands({ bands }) {
     </figure>
   );
 }
-
-/** For the few places where somebody has to wait for the first answer: signing in and opening the demo. */
-export function Waking() {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setSlow(true), 4000);
-    return () => clearTimeout(t);
-  }, []);
-  return slow ? (
-    <span className="waking" role="status">
-      Getting everything ready. The first time can take up to a minute.
-    </span>
-  ) : null;
-}

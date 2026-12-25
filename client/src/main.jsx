@@ -7,7 +7,7 @@ import './styles.css';
 import './public.css';
 import { apart, api, demoHere, demoSite, demoUrl, forget, keepUser, lastUser, post, stranger } from './api.js';
 import { Logo } from './session.jsx';
-import { ToastHost, Waking } from './ui.jsx';
+import { ToastHost } from './ui.jsx';
 import { Elsewhere, Oops, Safety } from './pages/Oops.jsx';
 import { SmoothScroll } from './scroll.jsx';
 import Legal from './pages/Legal.jsx';
@@ -37,9 +37,7 @@ const Inside = lazy(inside);
 const Opening = () => (
   <main className="opening">
     <Logo />
-    <p role="status">
-      Opening your pages… <Waking />
-    </p>
+    <p role="status">Opening your pages…</p>
   </main>
 );
 

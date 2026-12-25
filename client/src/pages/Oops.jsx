@@ -1,6 +1,6 @@
 import { Component, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { dropCopies, useServer } from '../api.js';
+import { dropCopies, useServer, waitingSince } from '../api.js';
 import { Logo } from '../session.jsx';
 
 // Every page for when something is missing or went wrong, in one place.
@@ -109,13 +109,28 @@ export class Safety extends Component {
  * middle. No other page mentions it.
  */
 export function Starting() {
-  return useServer() === 'waking' ? (
+  return useServer() === 'waking' ? <Countdown /> : null;
+}
+// A sleeping free server is usually up within this many seconds. It is an estimate, and the words say so.
+const USUAL = 45;
+function Countdown() {
+  const passed = () => Math.round((Date.now() - waitingSince()) / 1000);
+  const [gone, setGone] = useState(passed);
+  useEffect(() => {
+    const t = setInterval(() => setGone(passed()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const left = USUAL - gone;
+  return (
     <div className="starting no-print" role="status">
       <span className="spin" aria-hidden="true" />
-      <b>Live assessments are starting</b>
-      <p>This can take up to a minute. The page fills in by itself.</p>
+      <b>Loading live assessments</b>
+      <p aria-live="off">
+        {left > 0 ? `Ready in about ${left} ${left === 1 ? 'second' : 'seconds'}` : 'Almost ready, a few more seconds'}
+      </p>
+      <progress max={USUAL} value={Math.min(gone, USUAL - 2)} aria-label="Loading" />
     </div>
-  ) : null;
+  );
 }
 /** Says in one line why nothing new arrives. */
 export function OfflineBar() {
