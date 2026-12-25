@@ -275,14 +275,20 @@ r.get('/me/notifications', async (req, res) => {
     list.sort((a, b) => b.at - a.at);
     list.splice(60);
   }
-  const { notified_at } = await one('select notified_at from users where id=$1', [req.user.id]);
+  const { notified_at, cleared_at } = await one('select notified_at, cleared_at from users where id=$1', [req.user.id]);
+  const kept = cleared_at ? list.filter((n) => n.at > cleared_at) : list;
   res.json({
-    unread: list.filter((n) => n.at > notified_at).length,
-    list: list.map((n) => ({ ...n, unread: n.at > notified_at })),
+    unread: kept.filter((n) => n.at > notified_at).length,
+    list: kept.map((n) => ({ ...n, unread: n.at > notified_at })),
   });
 });
 r.post('/me/notifications/seen', async (req, res) => {
   await one('update users set notified_at=now() where id=$1 returning id', [req.user.id]);
+  res.json({ ok: true });
+});
+/** The list is built from the records, so nothing is deleted: what is older than this moment is left out. */
+r.post('/me/notifications/clear', async (req, res) => {
+  await one('update users set notified_at=now(), cleared_at=now() where id=$1 returning id', [req.user.id]);
   res.json({ ok: true });
 });
 

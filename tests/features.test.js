@@ -47,6 +47,10 @@ test('notifications: released results appear, unreleased ones do not, reading cl
   assert.ok(!n.list.some((x) => x.kind === 'result' && x.title === 'Operating Systems: Unit Test 2'));
   await student.post('/me/notifications/seen');
   assert.equal((await student.get('/me/notifications')).data.unread, 0);
+  await student.post('/me/notifications/clear');
+  const cleared = (await student.get('/me/notifications')).data;
+  assert.equal(cleared.unread, 0);
+  assert.equal(cleared.list.length, 0);
   assert.equal((await teacher.get('/me/notifications')).status, 200);
   assert.equal((await admin.get('/me/notifications')).status, 200);
 });

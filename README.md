@@ -9,7 +9,7 @@
 
 Marksense is my project for the DIGIT IT internship technical assignment, December 2026. It is a student learning and performance analytics platform for a college. Instructors manage courses, draft questions with AI and run timed tests. Students sit them on a digital answer sheet, and every topic below 50% turns into a list of what to read and practise next.
 
-- **Candidate:** YOUR FULL NAME, YOUR ROLL NUMBER
+- **Candidate:** Cherukumalli Himateja, roll number 2311CS030099
 - **Live application:** https://marksense.web.app (choose **Try demo** to look around)
 - **Demonstration video:** ADD URL
 

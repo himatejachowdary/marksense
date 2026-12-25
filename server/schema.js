@@ -279,6 +279,7 @@ export const UPGRADE = `
 alter table users add column if not exists linked_uid text;
 -- no course emails; security emails always go out
 alter table users add column if not exists mail_off boolean not null default false;
+alter table users add column if not exists cleared_at timestamptz; -- notifications up to here were cleared
 alter table users add column if not exists reset_hash text; -- the link in a password email, hashed; it works once
 alter table users add column if not exists reset_until timestamptz;
 alter table users add column if not exists reset_sent timestamptz;

@@ -250,6 +250,25 @@ export const NoticeRow = ({ n }) => (
     </Link>
   </li>
 );
+export function NoticeActions({ unread, any, reload }) {
+  const run = (what) => (e) => {
+    e.stopPropagation();
+    post(`/me/notifications/${what}`)
+      .then(reload)
+      .catch(() => {});
+  };
+  if (!any) return null;
+  return (
+    <p className="notice-actions">
+      <button type="button" className="btn small" disabled={!unread} onClick={run('seen')}>
+        Read all
+      </button>
+      <button type="button" className="btn small" onClick={run('clear')}>
+        Clear all
+      </button>
+    </p>
+  );
+}
 function Notifications() {
   const s = useLoad('/me/notifications');
   const unread = s.data?.unread ?? 0,
@@ -267,12 +286,10 @@ function Notifications() {
           {unread > 0 && !open && <span className="dot-count">{unread > 9 ? '9+' : unread}</span>}
         </>
       )}
-      onOpen={() => {
-        if (unread) post('/me/notifications/seen').catch(() => {});
-      }}
       onClose={s.reload}
     >
       <h2>Notifications</h2>
+      <NoticeActions unread={unread} any={list.length > 0} reload={s.reload} />
       {list.length ? (
         <ul>
           {list.slice(0, 6).map((n) => (

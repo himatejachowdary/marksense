@@ -4053,3 +4053,8 @@ table .rich code.block {
 .seg:is([aria-label='Level'], [aria-label='Difficulty']) button {
   text-transform: capitalize;
 }
+.notice-actions {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 12px;
+}

@@ -37,7 +37,7 @@ const STUDENT =
   `get /live/line, post /ticket, get /auth/me, post /me/password, get /me/security, post /me/two-step/start, post /me/two-step/confirm, post /me/two-step/email, post /me/two-step/email/confirm, post /me/mail,
 post /me/two-step/send, post /me/two-step/off, post /me/sign-out-others, get /courses, get /courses/:id, get /materials/:id, put /materials/:id/progress, get /materials/:id/file, post /materials/:id/ask, get /courses/:id/announcements,
 get /courses/:id/assessments, get /me/tests, get /me/new, get /me/dashboard, post /assessments/:id/start, get /attempts/:id, post /attempts/:id/next, put /attempts/:id/answers/:qid, get /attempts/:id/clock, post /attempts/:id/events,
-post /attempts/:id/submit, get /attempts/:id/result, get /practice/:topicId, post /practice/questions/:id, post /topics/:id/plan, get /me/review, get /search, get /me/notifications, post /me/notifications/seen, get /me/calendar,
+post /attempts/:id/submit, get /attempts/:id/result, get /practice/:topicId, post /practice/questions/:id, post /topics/:id/plan, get /me/review, get /search, get /me/notifications, post /me/notifications/seen, post /me/notifications/clear, get /me/calendar,
 get /me/calendar.ics, get /me/export, get /me/account, post /me/deletion, get /courses/:id/doubts, post /courses/:id/doubts, get /doubts/:id, post /doubts/:id/replies, post /doubts/:id/accept, del /doubts/:id, del /doubt-replies/:id,
 get /materials/:id/note, put /materials/:id/note, put /me/goal, get /me/growth, post /attempts/:id/report, post /attempts/:id/certificate, get /classes, get /assignments, get /assignments/:id, post /assignments/:id/submit,
 get /submissions/:id/file, get /courses/:id/polls, post /polls/:id/vote, get /today`.split(/,\s*/);

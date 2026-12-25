@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
-import { post, useLoad } from '../api.js';
+import { useState } from 'react';
+import { useLoad } from '../api.js';
 import { Empty, Load, Title } from '../ui.jsx';
-import { NoticeRow } from '../topbar.jsx';
+import { NoticeActions, NoticeRow } from '../topbar.jsx';
 
 const GROUPS = [
   ['', 'All', () => true],
@@ -24,22 +24,16 @@ const dayName = (at) => {
 export default function Notifications() {
   const s = useLoad('/me/notifications');
   const [show, setShow] = useState('');
-  // They count as read once the page is left, so the marks stay visible while reading.
-  useEffect(
-    () => () => {
-      post('/me/notifications/seen').catch(() => {});
-    },
-    [],
-  );
   return (
     <>
       <Title sub="The last 30 days. New ones arrive here by themselves.">Notifications</Title>
       <Load state={s} what="your notifications">
-        {({ list }) => {
+        {({ list, unread }) => {
           const groups = GROUPS.map(([k, l, f]) => [k, l, list.filter(f)]).filter(([k, , x]) => !k || x.length),
             shown = groups.find(([k]) => k === show)?.[2] ?? list;
           return (
             <>
+              <NoticeActions unread={unread} any={list.length > 0} reload={s.reload} />
               <div className="chips" role="group" aria-label="Show">
                 {groups.map(([k, l, x]) => (
                   <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>
@@ -59,7 +53,7 @@ export default function Notifications() {
                   </section>
                 ))
               ) : (
-                <Empty>Nothing in the last 30 days.</Empty>
+                <Empty>No notifications. New ones arrive here by themselves.</Empty>
               )}
             </>
           );
