@@ -455,7 +455,6 @@ export function People() {
   );
   const [reset, setReset] = useState(null);
   const [importing, setImporting] = useState(false);
-  const [move, setMove] = useState(null);
   const [on, setOn] = useState(new Set());
   const [run, busy] = useAction();
   const courses = useLoad('/courses?brief=yes'),
@@ -700,30 +699,6 @@ export function People() {
                                   {u.sign_in === 'invited' ? 'Invite again' : 'Reset sign-in'}
                                 </button>
                               )}{' '}
-                              {!u.shared && (u.role === 'student' || (u.role === 'instructor' && me.main)) && (
-                                <>
-                                  <button className="btn small" onClick={() => setMove(u)}>
-                                    Transfer
-                                  </button>{' '}
-                                </>
-                              )}
-                              {u.id !== me.id && !u.shared && u.role !== 'admin' && !u.deletion_requested_at && (
-                                <>
-                                  <ConfirmButton
-                                    className="btn small danger-text"
-                                    danger
-                                    title={`Delete ${u.name}?`}
-                                    text="Their name, email, roll number and own work are deleted for good. Test marks stay in class averages without a name. This cannot be undone. To stop sign-in only, use Deactivate."
-                                    yes="Delete"
-                                    onYes={async () => {
-                                      await post(`/admin/users/${u.id}/erase`);
-                                      s.reload();
-                                    }}
-                                  >
-                                    Delete
-                                  </ConfirmButton>{' '}
-                                </>
-                              )}
                               {u.id !== me.id &&
                                 !u.shared &&
                                 (u.active ? (
@@ -762,16 +737,6 @@ export function People() {
           );
         }}
       </Load>
-      {move && (
-        <TransferForm
-          u={move}
-          onClose={() => setMove(null)}
-          onDone={() => {
-            setMove(null);
-            s.reload();
-          }}
-        />
-      )}
       {edit && (
         <PersonForm
           u={edit}
@@ -899,6 +864,7 @@ export function useAccess() {
 export function PersonForm({ u, onClose, onDone }) {
   const [role, setRole] = useState(u.role);
   const [picked, setPicked] = useState([]);
+  const [moving, setMoving] = useState(false);
   const me = useUser(),
     mine = u.id === me.id;
   const [place, setPlace] = useState({
@@ -953,6 +919,9 @@ export function PersonForm({ u, onClose, onDone }) {
     courses.data?.filter(
       (c) => !c.batches.length && (!place.department_id || c.department_id === Number(place.department_id)),
     ) ?? [];
+  const movable = u.id && !u.shared && (u.role === 'student' || (u.role === 'instructor' && me.main));
+  const removable = u.id && !mine && !u.shared && u.role !== 'admin' && !u.deletion_requested_at;
+  if (moving) return <TransferForm u={u} onClose={() => setMoving(false)} onDone={onDone} />;
   return (
     <Modal className="person-form" title={u.id ? `Edit ${u.name}` : `Add ${role}`} onClose={onClose}>
       <form onSubmit={submit}>
@@ -1104,6 +1073,30 @@ export function PersonForm({ u, onClose, onDone }) {
           </button>
         </div>
       </form>
+      {(movable || removable) && (
+        <div className="person-more">
+          {movable && (
+            <button type="button" className="btn small" onClick={() => setMoving(true)}>
+              Transfer to another {u.role === 'student' ? 'section or year' : 'department'}
+            </button>
+          )}
+          {removable && (
+            <ConfirmButton
+              className="btn small danger-text"
+              danger
+              title={`Delete ${u.name}?`}
+              text="Their name, email, roll number and own work are deleted for good. Test marks stay in class averages without a name. This cannot be undone. To stop sign-in only, use Deactivate."
+              yes="Delete"
+              onYes={async () => {
+                await post(`/admin/users/${u.id}/erase`);
+                onDone();
+              }}
+            >
+              Delete this person
+            </ConfirmButton>
+          )}
+        </div>
+      )}
     </Modal>
   );
 }

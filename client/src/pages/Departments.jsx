@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, plural, post, useLoad } from '../api.js';
-import { ConfirmButton, Empty, Field, Load, Mark, Modal, Title, useAction } from '../ui.jsx';
+import { ConfirmButton, Empty, Field, Load, Mark, Modal, Tabs, Title, useAction } from '../ui.jsx';
 import { useUser } from '../session.jsx';
 import { yearName, yearsOf } from '../years.jsx';
 import { CourseForm, PersonForm } from './Admin.jsx';
@@ -191,8 +191,7 @@ export function DepartmentPage() {
     [upload, setUpload] = useState(null),
     [subject, setSubject] = useState(null),
     [student, setStudent] = useState(null),
-    [csv, setCsv] = useState(false),
-    [viewing, setViewing] = useState(false);
+    [csv, setCsv] = useState(false);
   const [run, busy] = useAction();
   const done = () => {
     setCsv(false);
@@ -235,6 +234,7 @@ export function DepartmentPage() {
               const x = d.sections.find((k) => k.id === t.section_id);
               return `${d.courses.find((c) => c.id === t.course_id)?.code ?? ''} ${x?.name} (${yearName(x?.year)})`;
             });
+        const tab = params.get('tab') || 'subjects';
         return (
           <>
             <Title
@@ -284,7 +284,11 @@ export function DepartmentPage() {
             )}
             <div className="seg years" role="group" aria-label="Year">
               {years.map((y) => (
-                <button key={y} aria-pressed={y === year} onClick={() => setParams({ year: y }, { replace: true })}>
+                <button
+                  key={y}
+                  aria-pressed={y === year}
+                  onClick={() => setParams({ year: y, tab }, { replace: true })}
+                >
                   <b>{yearName(y)}</b>
                   <small>
                     {plural(size(y), 'student')}, {plural(studied(y).length, 'subject')}
@@ -292,141 +296,161 @@ export function DepartmentPage() {
                 </button>
               ))}
             </div>
-            <div className="head-row year-bar">
-              <p>
-                <b>{yearName(year)}:</b> {plural(size(year), 'student')}, {plural(studied(year).length, 'subject')},{' '}
-                {plural(here.length, 'section')}
-                {open > 0 && <span className="fail">, {plural(open, 'place')} without an instructor</span>}
-              </p>
-              <div className="actions">
-                <button className="btn primary" onClick={() => setSubject({ department_id: d.id, year })}>
-                  Add subject
-                </button>
-                <button className="btn" aria-pressed={viewing} onClick={() => setViewing(!viewing)}>
-                  {viewing ? 'Hide students' : 'View students'}
-                </button>
-                <button className="btn" onClick={() => setCsv(true)}>
-                  Subjects from CSV
-                </button>
-                <button
-                  className="btn primary"
-                  onClick={() => setStudent({ role: 'student', department_id: d.id, year, section_id: '' })}
-                >
-                  Add student
-                </button>
-                <button className="btn" onClick={() => setSection({ year })}>
-                  Add section
-                </button>
-              </div>
-            </div>
-            {viewing && <YearStudents department={d.id} sections={here} year={year} />}
-            <TeachingBoard key={year} d={d} year={year} here={here} teachers={teachers} reload={s.reload} />
-            {undated.length > 0 && (
-              <details className="undated">
-                <summary>{plural(undated.length, 'subject')} with no year yet. Open to give a year.</summary>
-                <ul className="list">
-                  {undated.map((c) => (
-                    <li key={c.id}>
-                      <div>
-                        <Link to={`/courses/${c.id}`}>{c.title}</Link>
-                        <small className="code">{c.code}</small>
-                      </div>
-                      <button
-                        className="btn small right"
-                        disabled={busy}
-                        onClick={() =>
-                          run(
-                            () => api(`/admin/courses/${c.id}`, { method: 'PATCH', body: { year } }),
-                            `${c.title} is now a subject of the ${yearName(year)}`,
-                          ).then(s.reload)
-                        }
-                      >
-                        Move to {yearName(year)}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            <section>
-              <div className="head-row">
-                <h2>Sections of the {yearName(year)}</h2>
-              </div>
-              {here.length ? (
-                <ul className="rooms slim">
-                  {here.map((x) => {
-                    return (
-                      <li key={x.id} className={x.students ? '' : 'empty-room'}>
-                        <Link to={`/departments/${d.id}/sections/${x.id}`}>{x.name}</Link>
-                        <p>{x.students ? plural(x.students, 'student') : 'No students yet'}</p>
-                        <div className="room-acts">
+            <Tabs
+              value={tab}
+              onChange={(k) => setParams({ year, tab: k }, { replace: true })}
+              items={[
+                ['subjects', 'Subjects and teachers', open],
+                ['students', 'Students'],
+                ['sections', 'Sections'],
+                ['instructors', 'Instructors'],
+              ]}
+            />
+            {tab === 'subjects' && (
+              <>
+                <div className="tab-actions">
+                  <button className="btn primary" onClick={() => setSubject({ department_id: d.id, year })}>
+                    Add subject
+                  </button>
+                  <button className="btn" onClick={() => setCsv(true)}>
+                    Subjects from CSV
+                  </button>
+                </div>
+                {!d.courses.length && me.main && (
+                  <Empty
+                    action={
+                      <Link className="btn" to="/manage-courses">
+                        Open courses
+                      </Link>
+                    }
+                  >
+                    This department has no course yet.
+                  </Empty>
+                )}
+                <TeachingBoard key={year} d={d} year={year} here={here} teachers={teachers} reload={s.reload} />
+                {undated.length > 0 && (
+                  <details className="undated">
+                    <summary>{plural(undated.length, 'subject')} with no year yet. Open to give a year.</summary>
+                    <ul className="list">
+                      {undated.map((c) => (
+                        <li key={c.id}>
+                          <div>
+                            <Link to={`/courses/${c.id}`}>{c.title}</Link>
+                            <small className="code">{c.code}</small>
+                          </div>
                           <button
-                            className="btn small"
-                            aria-label={`Add a student to ${x.name}`}
+                            className="btn small right"
+                            disabled={busy}
                             onClick={() =>
-                              setStudent({ role: 'student', department_id: d.id, year: x.year, section_id: x.id })
+                              run(
+                                () => api(`/admin/courses/${c.id}`, { method: 'PATCH', body: { year } }),
+                                `${c.title} is now a subject of the ${yearName(year)}`,
+                              ).then(s.reload)
                             }
                           >
-                            Add student
+                            Move to {yearName(year)}
                           </button>
-                          <button
-                            className="btn small"
-                            aria-label={`Upload CSV to ${x.name}`}
-                            onClick={() => setUpload(x)}
-                          >
-                            Upload CSV
-                          </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <Empty>No section in this year yet.</Empty>
-              )}
-              <p className="muted">
-                Open a section to see its students and to add more. A CSV file uploaded to a section adds its students
-                there and nowhere else.
-              </p>
-            </section>
-            {!d.courses.length && me.main && (
-              <Empty
-                action={
-                  <Link className="btn" to="/manage-courses">
-                    Open courses
-                  </Link>
-                }
-              >
-                This department has no course yet.
-              </Empty>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </>
             )}
-            <section>
-              <div className="head-row">
-                <h2>Instructors</h2>
-                <Link to={`/people?role=instructor&add=1&department=${d.id}`}>Add</Link>
-              </div>
-              {teachers.length ? (
-                <ul className="list">
-                  {teachers.map((f) => {
-                    const list = places(f);
-                    return (
-                      <li key={f.id}>
-                        <div>
-                          <Link to={`/people/${f.id}`}>{f.name}</Link>
-                          <small>
-                            {f.role === 'admin' && 'Admin, teaches '}
-                            {list.join(', ') || 'Not teaching yet'}
-                          </small>
-                        </div>
-                        <span className="right">{plural(list.length, 'section')}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <Empty>No instructors yet.</Empty>
-              )}
-            </section>
+            {tab === 'students' && (
+              <>
+                <div className="tab-actions">
+                  <button
+                    className="btn primary"
+                    onClick={() => setStudent({ role: 'student', department_id: d.id, year, section_id: '' })}
+                  >
+                    Add student
+                  </button>
+                </div>
+                <YearStudents department={d.id} sections={here} year={year} />
+              </>
+            )}
+            {tab === 'sections' && (
+              <>
+                <div className="tab-actions">
+                  <button className="btn primary" onClick={() => setSection({ year })}>
+                    Add section
+                  </button>
+                </div>
+                <section>
+                  <div className="head-row">
+                    <h2>Sections of the {yearName(year)}</h2>
+                  </div>
+                  {here.length ? (
+                    <ul className="rooms slim">
+                      {here.map((x) => {
+                        return (
+                          <li key={x.id} className={x.students ? '' : 'empty-room'}>
+                            <Link to={`/departments/${d.id}/sections/${x.id}`}>{x.name}</Link>
+                            <p>{x.students ? plural(x.students, 'student') : 'No students yet'}</p>
+                            <div className="room-acts">
+                              <button
+                                className="btn small"
+                                aria-label={`Add a student to ${x.name}`}
+                                onClick={() =>
+                                  setStudent({ role: 'student', department_id: d.id, year: x.year, section_id: x.id })
+                                }
+                              >
+                                Add student
+                              </button>
+                              <button
+                                className="btn small"
+                                aria-label={`Upload CSV to ${x.name}`}
+                                onClick={() => setUpload(x)}
+                              >
+                                Upload CSV
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <Empty>No section in this year yet.</Empty>
+                  )}
+                  <p className="muted">
+                    Open a section to see its students and to add more. A CSV file uploaded to a section adds its
+                    students there and nowhere else.
+                  </p>
+                </section>
+              </>
+            )}
+            {tab === 'instructors' && (
+              <>
+                <section>
+                  <div className="head-row">
+                    <h2>Instructors</h2>
+                    <Link to={`/people?role=instructor&add=1&department=${d.id}`}>Add</Link>
+                  </div>
+                  {teachers.length ? (
+                    <ul className="list">
+                      {teachers.map((f) => {
+                        const list = places(f);
+                        return (
+                          <li key={f.id}>
+                            <div>
+                              <Link to={`/people/${f.id}`}>{f.name}</Link>
+                              <small>
+                                {f.role === 'admin' && 'Admin, teaches '}
+                                {list.join(', ') || 'Not teaching yet'}
+                              </small>
+                            </div>
+                            <span className="right">{plural(list.length, 'section')}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <Empty>No instructors yet.</Empty>
+                  )}
+                </section>
+              </>
+            )}
             {csv && <SubjectsCsv department_id={d.id} year={year} onClose={() => setCsv(false)} onDone={done} />}
             {subject && <CourseForm c={subject} onClose={() => setSubject(null)} onDone={done} />}
             {student && <PersonForm u={student} onClose={() => setStudent(null)} onDone={done} />}
