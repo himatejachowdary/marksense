@@ -452,3 +452,20 @@ test('somebody who joins late has missed nothing yet', async () => {
   assert.equal(row.missed, 0);
   assert.ok((await main.get(`/admin/users/${id}/profile`)).data.courses.every((c) => c.due === 0));
 });
+
+test('a transfer moves a person and keeps the reason', async () => {
+  const student = await t.one(
+    "select id, section_id, department_id from users where role='student' and section_id is not null and not shared order by id limit 1",
+  );
+  const to = await t.one('select id from sections where department_id=$1 and id<>$2 order by id limit 1', [
+    student.department_id,
+    student.section_id,
+  ]);
+  const url = `/admin/users/${student.id}/transfer`;
+  assert.equal((await main.post(url, { section_id: to.id })).status, 400, 'a reason is needed');
+  assert.equal((await main.post(url, { section_id: to.id, reason: 'Asked for it' })).status, 200);
+  assert.equal((await main.post(url, { section_id: to.id, reason: 'Again' })).status, 409);
+  const [move] = (await main.get(`/admin/users/${student.id}/moves`)).data;
+  assert.equal(move.reason, 'Asked for it');
+  assert.equal((await t.one('select section_id from users where id=$1', [student.id])).section_id, to.id);
+});

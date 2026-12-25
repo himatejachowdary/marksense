@@ -757,4 +757,13 @@ create table if not exists ended_sessions ( -- signed out before their time was 
   id text primary key,
   until timestamptz not null
 );
+create table if not exists moves ( -- a student's change of section or a teacher's change of department, with the reason
+  id serial primary key,
+  user_id int not null references users(id) on delete cascade,
+  from_place text not null,
+  to_place text not null,
+  reason text not null,
+  by_id int references users(id) on delete set null,
+  at timestamptz not null default now()
+);
 `;

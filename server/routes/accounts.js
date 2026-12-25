@@ -851,6 +851,7 @@ closed.get('/admin/users', admin, async (req, res) => {
         )
           and ($2='' or active = ($2='active')) and sees_person($4, u.id) and ($5=0 or u.department_id=$5)
           and ($6='' or u.section_id::text=$6 or ($6='none' and u.section_id is null))
+          and u.email not like 'removed-%@invalid'
           and ($3='' or u.name ilike '%'||$3||'%' or email ilike '%'||$3||'%' or roll_no ilike '%'||$3||'%')
         order by role, u.department_id nulls first, s.year, section_order(s.name), u.roll_no, u.name
       `,
@@ -1343,7 +1344,9 @@ closed.post('/admin/users/:id/erase', admin, async (req, res) => {
   const u = await one('select * from users where id=$1', [id(req.params.id)]);
   await reachable(req, u);
   if (u.id === req.user.id) fail(409, 'You cannot erase your own account.');
-  if (!u.deletion_requested_at) fail(409, 'This person has not asked for their data to be deleted.');
+  // An admin who did not ask for it is switched off, not deleted: the college must not lose a head by one click.
+  if (u.role === 'admin' && !u.deletion_requested_at) fail(409, 'Admins are deactivated, not deleted.');
+  if (u.shared) notShared(u);
   await tx(async (c) => {
     for (const t of [
       'practice_answers',
@@ -1357,6 +1360,7 @@ closed.post('/admin/users/:id/erase', admin, async (req, res) => {
       'poll_votes',
     ])
       await c.query(`delete from ${t} where student_id=$1`, [u.id]);
+    await c.query('delete from moves where user_id=$1', [u.id]);
     await c.query('update attempts set marks_note=null where student_id=$1', [u.id]);
     await c.query("update activity set detail='' where user_id=$1", [u.id]);
     await c.query("update activity set detail='A person' where detail like '%' || $1 || '%'", [u.name]);
@@ -1377,15 +1381,105 @@ closed.post('/admin/users/:id/erase', admin, async (req, res) => {
         set name='Removed user', email='removed-' || id || '@invalid', code_email=null, mail_to=null,
           reset_hash=null, mail_on=false, roll_no=null, password_hash=null, firebase_uid=null, totp_on=false,
           totp_secret=null, recovery_codes='{}', active=false, deletion_requested_at=null,
+          department_id=case when role='admin' then department_id end, section_id=null,
           token_version=token_version+1
         where id=$1
       `,
       [u.id],
     );
-    await log(req.user.id, 'user.erase', 'Personal data deleted on request', c);
+    await log(req.user.id, 'user.erase', 'A person was deleted', c);
   });
   sendAway(u);
   res.json({ ok: true });
+});
+
+const MoveIn = z.object({
+  section_id: z.number().int().optional(),
+  department_id: z.number().int().optional(),
+  reason: text(300),
+});
+const placeName = async (c, { department_id, section_id }) =>
+  (
+    await c.query(
+      `
+        select concat_ws(', ', (select name from departments where id=$1), section_name($2)) as name
+      `,
+      [department_id, section_id],
+    )
+  ).rows[0].name || 'No department';
+/**
+ * A student goes to another section (of any year), a teacher to another department. The reason is kept with it.
+ * A teacher leaves the classes of the old department behind: those places wait for somebody else.
+ */
+closed.post('/admin/users/:id/transfer', admin, async (req, res) => {
+  const u = await one('select * from users where id=$1', [id(req.params.id)]);
+  await reachable(req, u);
+  const b = check(MoveIn, req.body);
+  if (u.shared) fail(409, 'A shared demo account stays in its department.');
+  if (u.role === 'admin') fail(409, 'Admins are moved with Edit.');
+  if (u.role === 'student' && !b.section_id) fail(400, 'Choose a section.');
+  if (u.role === 'instructor') {
+    if (req.user.department_id) fail(403, 'Only a main admin can move a teacher to another department.');
+    if (!b.department_id) fail(400, 'Choose a department.');
+  }
+  const place = await placeOf(req, {
+    role: u.role,
+    department_id: u.role === 'student' ? undefined : b.department_id,
+    section_id: b.section_id,
+  });
+  if (place.department_id === u.department_id && place.section_id === u.section_id)
+    fail(409, 'This person is already there.');
+  const left = await tx(async (c) => {
+    const from = await placeName(c, u),
+      to = await placeName(c, place);
+    let classes = 0;
+    if (u.role === 'instructor')
+      for (const table of ['batches', 'courses']) {
+        const where =
+          table === 'batches'
+            ? 'instructor_id=$1 and course_id in (select id from courses where department_id is distinct from $2)'
+            : 'instructor_id=$1 and department_id is distinct from $2';
+        const r = await c.query(`update ${table} set instructor_id=null where ${where} returning id`, [
+          u.id,
+          place.department_id,
+        ]);
+        if (table === 'batches') classes = r.rows.length;
+      }
+    await c.query('update users set department_id=$2, section_id=$3 where id=$1', [
+      u.id,
+      place.department_id,
+      place.section_id,
+    ]);
+    if (u.role === 'student') await syncStudents(c, [u.id]);
+    await c.query('insert into moves (user_id, from_place, to_place, reason, by_id) values ($1,$2,$3,$4,$5)', [
+      u.id,
+      from,
+      to,
+      b.reason,
+      req.user.id,
+    ]);
+    await log(req.user.id, 'user.transfer', `${u.name}: ${from} to ${to}. ${b.reason}`, c);
+    return classes;
+  });
+  publish('you', { to: { user: u.id } });
+  res.json({ ok: true, left });
+});
+
+closed.get('/admin/users/:id/moves', admin, async (req, res) => {
+  const u = await one('select * from users where id=$1', [id(req.params.id)]);
+  await reachable(req, u);
+  res.json(
+    await many(
+      `
+        select m.id, m.from_place, m.to_place, m.reason, m.at, a.name as by
+        from moves m
+        left join users a on a.id=m.by_id
+        where m.user_id=$1
+        order by m.id desc
+      `,
+      [u.id],
+    ),
+  );
 });
 
 const CourseIn = z.object({

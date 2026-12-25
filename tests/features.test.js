@@ -122,7 +122,7 @@ test('calendar, data export and deletion on request', async () => {
   assert.equal(x.profile.email, 'student@marksense.test');
   assert.equal(x.tests.find((y) => y.title === 'Operating Systems: Unit Test 2').score, null);
   const id = outsider.me.id;
-  assert.equal((await admin.post(`/admin/users/${id}/erase`)).status, 409, 'only after a request');
+  assert.equal((await admin.post(`/admin/users/${admin.me.id}/erase`)).status, 409, 'never yourself');
   await outsider.post('/me/deletion', { request: true });
   assert.equal((await admin.post(`/admin/users/${id}/erase`)).status, 200);
   assert.equal((await outsider.get('/courses')).status, 401);

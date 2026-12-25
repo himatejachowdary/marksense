@@ -1,3 +1,4 @@
+import { TransferForm } from './Transfer.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, date, dateTime, plural, post, useDebounced, useLoad } from '../api.js';
@@ -454,6 +455,7 @@ export function People() {
   );
   const [reset, setReset] = useState(null);
   const [importing, setImporting] = useState(false);
+  const [move, setMove] = useState(null);
   const [on, setOn] = useState(new Set());
   const [run, busy] = useAction();
   const courses = useLoad('/courses?brief=yes'),
@@ -698,6 +700,30 @@ export function People() {
                                   {u.sign_in === 'invited' ? 'Invite again' : 'Reset sign-in'}
                                 </button>
                               )}{' '}
+                              {!u.shared && (u.role === 'student' || (u.role === 'instructor' && me.main)) && (
+                                <>
+                                  <button className="btn small" onClick={() => setMove(u)}>
+                                    Transfer
+                                  </button>{' '}
+                                </>
+                              )}
+                              {u.id !== me.id && !u.shared && u.role !== 'admin' && !u.deletion_requested_at && (
+                                <>
+                                  <ConfirmButton
+                                    className="btn small danger-text"
+                                    danger
+                                    title={`Delete ${u.name}?`}
+                                    text="Their name, email, roll number and own work are deleted for good. Test marks stay in class averages without a name. This cannot be undone. To stop sign-in only, use Deactivate."
+                                    yes="Delete"
+                                    onYes={async () => {
+                                      await post(`/admin/users/${u.id}/erase`);
+                                      s.reload();
+                                    }}
+                                  >
+                                    Delete
+                                  </ConfirmButton>{' '}
+                                </>
+                              )}
                               {u.id !== me.id &&
                                 !u.shared &&
                                 (u.active ? (
@@ -736,6 +762,16 @@ export function People() {
           );
         }}
       </Load>
+      {move && (
+        <TransferForm
+          u={move}
+          onClose={() => setMove(null)}
+          onDone={() => {
+            setMove(null);
+            s.reload();
+          }}
+        />
+      )}
       {edit && (
         <PersonForm
           u={edit}
