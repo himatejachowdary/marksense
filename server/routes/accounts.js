@@ -717,6 +717,18 @@ closed.get('/admin/overview', admin, async (req, res) => {
         (select count(*)::int from enrollments e where e.course_id=c.id) as students,
         ${PROGRESS(1)} as progress,
         (
+          select count(*)::int
+          from attempts t
+          join assessments a on a.id=t.assessment_id
+          where a.course_id=c.id and t.counts and t.submitted_at is not null
+        ) as sat,
+        (
+          select count(*)::int
+          from attempts t
+          join assessments a on a.id=t.assessment_id
+          where a.course_id=c.id and t.counts and t.submitted_at is not null and t.pct >= a.pass_pct
+        ) as passed,
+        (
           select round(avg(t.pct)::numeric,1)::float8
           from attempts t
           join assessments a on a.id=t.assessment_id

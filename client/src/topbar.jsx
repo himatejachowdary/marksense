@@ -64,6 +64,14 @@ export default function Topbar({ user, theme, setTheme, onLogout }) {
       </button>
       {user.role === 'student' && <Streak />}
       <Notifications />
+      <button
+        className="theme-toggle"
+        aria-label={theme === 'dark' ? 'Use light colours' : 'Use dark colours'}
+        title={theme === 'dark' ? 'Light' : 'Dark'}
+        onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      >
+        {theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+      </button>
       <AccountMenu user={user} theme={theme} setTheme={setTheme} onLogout={onLogout} />
       {open && <Finder onClose={() => setOpen(false)} />}
     </div>

@@ -22,6 +22,7 @@ import { useUser } from '../session.jsx';
 import { Goal, Growth } from './Growth.jsx';
 import { Agenda } from './Classes.jsx';
 import { PollCard } from './Polls.jsx';
+import { DueSoon, SemesterChart } from './Insight.jsx';
 
 export function StartButton({ a, label, className = 'btn primary' }) {
   const go = useNavigate(),
@@ -167,6 +168,7 @@ export function StudentHome() {
                   </div>
                 )}
               </Home>
+              <DueSoon />
               {average != null && (
                 <Stats
                   items={[
@@ -458,6 +460,7 @@ export function Progress() {
                   </select>
                 </Fieldless>
               </div>
+              <SemesterChart results={results} />
               <div className="split even">
                 <section>
                   <h2>Topic by topic</h2>

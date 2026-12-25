@@ -1,4 +1,5 @@
 import { TransferForm } from './Transfer.jsx';
+import { PassChart } from './Insight.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, date, dateTime, plural, post, useDebounced, useLoad } from '../api.js';
@@ -330,6 +331,7 @@ export function AdminHome() {
                     <Empty>No assessment is open.</Empty>
                   )}
                 </section>
+                <PassChart rows={d.health} />
                 {d.health.length > 0 && (
                   <section>
                     <h2>Courses</h2>

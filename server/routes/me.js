@@ -109,6 +109,21 @@ r.get('/me/notifications', async (req, res) => {
               from assessment_state s
               where s.phase='open' and s.course_id in (${MINE}) and sees_test($1, s.id)
                 and not exists (select 1 from attempts t where t.assessment_id=s.id and t.student_id=$1)
+              union all select 'test', s.title,
+                'Closes soon: ' || to_char(s.closes_at at time zone 'Asia/Kolkata', 'DD Mon, HH24:MI'),
+                '/assessments', greatest(s.opens_at, s.closes_at - interval '48 hours')
+              from assessment_state s
+              where s.phase='open' and s.closes_at - interval '48 hours' <= now() and s.course_id in (${MINE})
+                and sees_test($1, s.id)
+                and not exists (select 1 from attempts t where t.assessment_id=s.id and t.student_id=$1)
+              union all select 'work', a.title,
+                'Due soon: ' || to_char(a.due_at at time zone 'Asia/Kolkata', 'DD Mon, HH24:MI'),
+                '/assignments/' || a.id, a.due_at - interval '48 hours'
+              from assignments a
+              join enrollments e on e.course_id=a.course_id and e.student_id=$1
+              where a.course_id in (${MINE}) and (a.batch_id is null or a.batch_id=e.batch_id)
+                and a.due_at > now() and a.due_at - interval '48 hours' <= now()
+                and not exists (select 1 from submissions x where x.assignment_id=a.id and x.student_id=$1)
               union all select 'flag', s.title, 'Your paper was cancelled: ' || coalesce(t.review_note, ''),
                 '/results/' || t.id, l.at
               from attempts t

@@ -1954,3 +1954,95 @@ section > .link-btn {
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+.figure {
+  font-size: 2rem;
+  color: var(--title);
+}
+.hbars,
+.columns {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hbars li {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(60px, 1fr) 44px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+.hbars .gauge {
+  height: 10px;
+  border-radius: 4px;
+  background: var(--track);
+}
+.hbars i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--bar);
+}
+.hbars b {
+  text-align: right;
+}
+.columns {
+  display: flex;
+  gap: 20px;
+  overflow-x: auto;
+}
+.columns li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 96px;
+  font-size: 0.85rem;
+}
+.columns .gauge {
+  display: flex;
+  align-items: flex-end;
+  width: 40px;
+  height: 120px;
+  margin: 6px 0;
+  border-radius: 4px;
+  background: var(--track);
+}
+.columns i {
+  display: block;
+  width: 100%;
+  border-radius: 4px;
+  background: var(--bar);
+}
+.columns small {
+  color: var(--soft);
+}
+.due-soon ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.due-soon span {
+  color: var(--soft);
+}
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.theme-toggle:hover {
+  background: var(--desk);
+}
+@media (max-width: 600px) {
+  .hbars li {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 4px 12px;
+  }
+  .hbars a {
+    grid-column: 1 / -1;
+  }
+}
