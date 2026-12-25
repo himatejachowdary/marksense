@@ -282,6 +282,7 @@ alter table users add column if not exists mail_off boolean not null default fal
 alter table users add column if not exists cleared_at timestamptz; -- notifications up to here were cleared
 alter table users add column if not exists reset_hash text; -- the link in a password email, hashed; it works once
 alter table users add column if not exists reset_until timestamptz;
+alter table courses add column if not exists year int check (year between 1 and 6); -- the year that studies it
 alter table users add column if not exists reset_sent timestamptz;
 -- sign-in codes by email, sent to code_email
 alter table users add column if not exists mail_on boolean not null default false;

@@ -242,7 +242,19 @@ r.get('/admin/departments/:id', admin, async (req, res) => {
       `,
       p,
     ),
-    await many('select id, code, title from courses where department_id=$1 and not archived order by code', [d.id]),
+    // A subject whose year was never chosen counts as one of the first year that takes it.
+    await many(
+      `
+        select c.id, c.code, c.title, c.description,
+          coalesce(
+            c.year, (select min(s.year) from batches b join sections s on s.id=b.section_id where b.course_id=c.id)
+          ) as year
+        from courses c
+        where c.department_id=$1 and not c.archived
+        order by c.code
+      `,
+      [d.id],
+    ),
     await many(
       `
         select b.id, b.course_id, b.section_id, b.instructor_id, u.name as teacher,

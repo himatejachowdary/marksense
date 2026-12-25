@@ -1746,6 +1746,37 @@ kbd {
 }
 .rooms .btn {
   position: relative;
+}
+.head-row.year-bar {
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.year-bar p {
+  margin: 0;
+}
+.year-bar .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rooms .room-subjects {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: block;
+  font-size: 0.85rem;
+  color: var(--soft);
+}
+.rooms .room-subjects li {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.rooms .room-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 14px;
 }
 .rooms .empty-room {

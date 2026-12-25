@@ -215,6 +215,20 @@ test('a department is set up from nothing: section, students, subject, teacher',
   assert.equal((await main.del(`/admin/departments/${d.id}`)).status, 409);
   assert.equal((await main.del(`/admin/sections/${s.id}`)).status, 409);
 });
+test('each year has its own subjects', async () => {
+  const d = (await t.one("select id from departments where upper(code)='MED'")).id;
+  const subjects = async () =>
+    Object.fromEntries((await main.get(`/admin/departments/${d}`)).data.courses.map((c) => [c.code, c.year]));
+  await main.post('/admin/courses', { code: 'MD201', title: 'Pathology', department_id: d, year: 2 });
+  await main.post('/admin/courses', { code: 'MD900', title: 'Not placed', department_id: d });
+  // MD101 was never given a year: it counts in the year of the section that takes it.
+  assert.deepEqual(await subjects(), { MD101: 1, MD201: 2, MD900: null });
+  const c = await t.one("select id from courses where code='MD900'");
+  assert.equal((await main.patch(`/admin/courses/${c.id}`, { year: 7 })).status, 400);
+  assert.equal((await main.patch(`/admin/courses/${c.id}`, { year: 3 })).status, 200);
+  assert.equal((await main.patch(`/admin/courses/${c.id}`, { title: 'Surgery' })).status, 200);
+  assert.equal((await subjects()).MD900, 3);
+});
 
 test('every year of a department has its own Alpha, and a list goes into the section that was opened', async () => {
   const D = await t.one("select id from departments where code='DS'"),

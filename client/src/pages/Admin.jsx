@@ -1257,7 +1257,7 @@ export function AdminCourses() {
     </>
   );
 }
-function CourseForm({ c, onClose, onDone }) {
+export function CourseForm({ c, onClose, onDone }) {
   const me = useUser(),
     colleges = useLoad('/admin/departments'),
     sections = c.batches?.length > 0;
@@ -1266,17 +1266,17 @@ function CourseForm({ c, onClose, onDone }) {
   const submit = async (e) => {
     e.preventDefault();
     const b = Object.fromEntries(new FormData(e.target));
-    for (const k of ['instructor_id', 'department_id']) if (k in b) b[k] = Number(b[k]) || null;
+    for (const k of ['instructor_id', 'department_id', 'year']) if (k in b) b[k] = Number(b[k]) || null;
     if (
       await run(
         () => (c.id ? api(`/admin/courses/${c.id}`, { method: 'PATCH', body: b }) : post('/admin/courses', b)),
-        c.id ? 'Course saved' : 'Course added',
+        c.id ? 'Course saved' : c.year ? 'Subject added' : 'Course added',
       )
     )
       onDone();
   };
   return (
-    <Modal title={c.id ? `Edit ${c.code}` : 'Add course'} onClose={onClose}>
+    <Modal title={c.id ? `Edit ${c.code}` : c.year ? 'Add subject' : 'Add course'} onClose={onClose}>
       <Load state={people} what="instructors">
         {(list) => (
           <form onSubmit={submit}>
@@ -1288,6 +1288,16 @@ function CourseForm({ c, onClose, onDone }) {
             </Field>
             <Field label="Description">
               <textarea name="description" rows={3} defaultValue={c.description} />
+            </Field>
+            <Field label="Year" hint="The year that studies this subject.">
+              <select name="year" defaultValue={c.year ?? ''}>
+                <option value="">Not set</option>
+                {[1, 2, 3, 4, 5, 6].map((y) => (
+                  <option key={y} value={y}>
+                    {yearName(y)}
+                  </option>
+                ))}
+              </select>
             </Field>
             {me.main && !sections && colleges.data && (
               <Field label="Department">
@@ -1324,7 +1334,7 @@ function CourseForm({ c, onClose, onDone }) {
                 Cancel
               </button>
               <button className="btn primary" disabled={busy}>
-                {c.id ? 'Save course' : 'Add course'}
+                {c.id ? 'Save course' : c.year ? 'Add subject' : 'Add course'}
               </button>
             </div>
           </form>

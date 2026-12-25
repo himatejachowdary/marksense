@@ -1394,6 +1394,7 @@ const CourseIn = z.object({
   description: z.string().trim().max(2000).default(''),
   instructor_id: z.number().int().nullable().default(null),
   department_id: z.number().int().nullable().default(null),
+  year: z.number().int().min(1).max(6).nullable().default(null),
 });
 const courseDepartment = async (req, d) => {
   if (req.user.department_id) return req.user.department_id;
@@ -1417,8 +1418,12 @@ closed.post('/admin/courses', admin, async (req, res) => {
   const b = check(CourseIn, req.body);
   await mustBeInstructor(req, b.instructor_id);
   const c = await one(
-    'insert into courses (code,title,description,instructor_id,department_id) values ($1,$2,$3,$4,$5) returning *',
-    [b.code, b.title, b.description, b.instructor_id, await courseDepartment(req, b.department_id)],
+    `
+      insert into courses (code,title,description,instructor_id,department_id,year)
+      values ($1,$2,$3,$4,$5,$6)
+      returning *
+    `,
+    [b.code, b.title, b.description, b.instructor_id, await courseDepartment(req, b.department_id), b.year],
   );
   await log(req.user.id, 'course.create', `Created ${c.code} ${c.title}`);
   res.status(201).json(c);
@@ -1433,6 +1438,7 @@ closed.patch('/admin/courses/:id', admin, async (req, res) => {
         description: z.string().trim().max(2000),
         instructor_id: z.number().int().nullable(),
         department_id: z.number().int().nullable(),
+        year: z.number().int().min(1).max(6).nullable(),
         archived: z.boolean(),
       })
       .partial(),
@@ -1450,11 +1456,11 @@ closed.patch('/admin/courses/:id', admin, async (req, res) => {
   await one(
     `
       update courses
-      set code=$2,title=$3,description=$4,instructor_id=$5,archived=$6,department_id=$7
+      set code=$2,title=$3,description=$4,instructor_id=$5,archived=$6,department_id=$7,year=$8
       where id=$1
       returning id
     `,
-    [c.id, n.code, n.title, n.description, n.instructor_id, n.archived, n.department_id],
+    [c.id, n.code, n.title, n.description, n.instructor_id, n.archived, n.department_id, n.year],
   );
   await log(
     req.user.id,

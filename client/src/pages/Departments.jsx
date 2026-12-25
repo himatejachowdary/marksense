@@ -4,6 +4,7 @@ import { api, plural, post, useLoad } from '../api.js';
 import { ConfirmButton, Empty, Field, Load, Mark, Modal, Title, useAction } from '../ui.jsx';
 import { useUser } from '../session.jsx';
 import { yearName, yearsOf } from '../years.jsx';
+import { CourseForm, PersonForm } from './Admin.jsx';
 import { Upload } from './Section.jsx';
 
 /** Main admins only: the whole college on one page, department by department. */
@@ -187,9 +188,13 @@ export function DepartmentPage() {
   const [edit, setEdit] = useState(null),
     [section, setSection] = useState(null),
     [upload, setUpload] = useState(null),
+    [subject, setSubject] = useState(null),
+    [student, setStudent] = useState(null),
     [all, setAll] = useState(false);
   const [run, busy] = useAction();
   const done = () => {
+    setSubject(null);
+    setStudent(null);
     setEdit(null);
     setSection(null);
     setUpload(null);
@@ -203,7 +208,9 @@ export function DepartmentPage() {
           asked = Number(params.get('year')),
           year = years.includes(asked) ? asked : (d.sections.find((x) => x.students)?.year ?? 1);
         const here = d.sections.filter((x) => x.year === year),
-          size = (y) => d.sections.filter((x) => x.year === y).reduce((n, x) => n + x.students, 0);
+          size = (y) => d.sections.filter((x) => x.year === y).reduce((n, x) => n + x.students, 0),
+          studied = (y) => d.courses.filter((c) => c.year === y),
+          undated = d.courses.filter((c) => !c.year);
         // Admins may be given a class, but only those who have one are listed as instructors.
         const teachers = d.faculty.filter(
           (f) => f.role === 'instructor' || d.teaching.some((t) => t.instructor_id === f.id),
@@ -222,6 +229,18 @@ export function DepartmentPage() {
               ? `${x.name} no longer takes ${c.title}`
               : `${c.title}, ${x.name}: ${d.faculty.find((f) => f.id === Number(v))?.name ?? 'no instructor yet'}`,
           ).then(s.reload);
+        // Sections with students get the subject; a year that has none yet gets it in every section.
+        const setAllSections = (c, v) => {
+          const filled = here.filter((x) => x.students || cell(c, x)),
+            to = filled.length ? filled : here;
+          return run(
+            async () => {
+              for (const x of to)
+                await api(`/admin/sections/${x.id}/subjects/${c.id}`, { method: 'PUT', body: { instructor_id: v } });
+            },
+            `${c.title}: ${d.faculty.find((f) => f.id === v)?.name} in ${plural(to.length, 'section')}`,
+          ).then(s.reload);
+        };
         const open = d.courses.reduce(
           (n, c) =>
             n +
@@ -232,9 +251,7 @@ export function DepartmentPage() {
           0,
         );
         // Subjects of other years would only be in the way here.
-        const mine = d.courses.filter(
-            (c) => here.some((x) => cell(c, x)) || !d.teaching.some((t) => t.course_id === c.id),
-          ),
+        const mine = d.courses.filter((c) => c.year === year || !c.year || here.some((x) => cell(c, x))),
           others = d.courses.length - mine.length,
           courses = all ? d.courses : mine;
         const places = (f) =>
@@ -295,33 +312,155 @@ export function DepartmentPage() {
               {years.map((y) => (
                 <button key={y} aria-pressed={y === year} onClick={() => setParams({ year: y }, { replace: true })}>
                   <b>{yearName(y)}</b>
-                  <small>{plural(size(y), 'student')}</small>
+                  <small>
+                    {plural(size(y), 'student')}, {plural(studied(y).length, 'subject')}
+                  </small>
                 </button>
               ))}
             </div>
+            <div className="head-row year-bar">
+              <p>
+                <b>{yearName(year)}:</b> {plural(size(year), 'student')}, {plural(studied(year).length, 'subject')},{' '}
+                {plural(here.length, 'section')}
+                {open > 0 && <span className="fail">, {plural(open, 'place')} without an instructor</span>}
+              </p>
+              <div className="actions">
+                <button className="btn primary" onClick={() => setSubject({ department_id: d.id, year })}>
+                  Add subject
+                </button>
+                <button
+                  className="btn primary"
+                  onClick={() => setStudent({ role: 'student', department_id: d.id, year, section_id: '' })}
+                >
+                  Add student
+                </button>
+                <button className="btn" onClick={() => setSection({ year })}>
+                  Add section
+                </button>
+              </div>
+            </div>
+            <section>
+              <div className="head-row">
+                <h2>Subjects of the {yearName(year)}</h2>
+              </div>
+              {studied(year).length ? (
+                <div className="scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Code</th>
+                        <th>Subject</th>
+                        <th>Sections taking it</th>
+                        <th>Instructors</th>
+                        {here.length > 0 && <th>One instructor for all sections</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {studied(year).map((c) => {
+                        const taken = here.filter((x) => cell(c, x)),
+                          who = [...new Set(taken.map((x) => cell(c, x).teacher).filter(Boolean))];
+                        return (
+                          <tr key={c.id}>
+                            <td className="code">{c.code}</td>
+                            <td>
+                              <Link to={`/courses/${c.id}`}>{c.title}</Link>
+                            </td>
+                            <td>{taken.map((x) => x.name).join(', ') || <span className="muted">None yet</span>}</td>
+                            <td>{who.join(', ') || <span className="muted">Not chosen</span>}</td>
+                            {here.length > 0 && (
+                              <td>
+                                <select
+                                  aria-label={`Instructor of ${c.title} for all sections`}
+                                  disabled={busy}
+                                  value=""
+                                  onChange={(e) => setAllSections(c, Number(e.target.value))}
+                                >
+                                  <option value="">Choose</option>
+                                  {d.faculty.map((f) => (
+                                    <option key={f.id} value={f.id}>
+                                      {f.name}
+                                      {f.role === 'admin' && ' (admin)'}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <Empty>No subject in the {yearName(year)} yet. Add the first one.</Empty>
+              )}
+              {undated.length > 0 && (
+                <>
+                  <p className="muted">These subjects have no year yet. Give each one its year.</p>
+                  <ul className="list">
+                    {undated.map((c) => (
+                      <li key={c.id}>
+                        <div>
+                          <Link to={`/courses/${c.id}`}>{c.title}</Link>
+                          <small className="code">{c.code}</small>
+                        </div>
+                        <button
+                          className="btn small right"
+                          disabled={busy}
+                          onClick={() =>
+                            run(
+                              () => api(`/admin/courses/${c.id}`, { method: 'PATCH', body: { year } }),
+                              `${c.title} is now a subject of the ${yearName(year)}`,
+                            ).then(s.reload)
+                          }
+                        >
+                          Move to {yearName(year)}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
             <section>
               <div className="head-row">
                 <h2>Sections of the {yearName(year)}</h2>
-                <button className="btn small" onClick={() => setSection({ year })}>
-                  Add section
-                </button>
               </div>
               {here.length ? (
                 <ul className="rooms">
                   {here.map((x) => {
-                    const n = d.teaching.filter((t) => t.section_id === x.id).length;
+                    const taken = d.courses.filter((c) => cell(c, x));
                     return (
                       <li key={x.id} className={x.students ? '' : 'empty-room'}>
                         <Link to={`/departments/${d.id}/sections/${x.id}`}>{x.name}</Link>
                         <p>{x.students ? plural(x.students, 'student') : 'No students yet'}</p>
-                        <small>{n ? plural(n, 'subject') : 'No subjects yet'}</small>
-                        <button
-                          className="btn small"
-                          aria-label={`Upload CSV to ${x.name}`}
-                          onClick={() => setUpload(x)}
-                        >
-                          Upload CSV
-                        </button>
+                        {taken.length ? (
+                          <ul className="room-subjects">
+                            {taken.map((c) => (
+                              <li key={c.id}>{c.title}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <small>No subjects yet</small>
+                        )}
+                        <div className="room-acts">
+                          <button
+                            className="btn small"
+                            aria-label={`Add a student to ${x.name}`}
+                            onClick={() =>
+                              setStudent({ role: 'student', department_id: d.id, year: x.year, section_id: x.id })
+                            }
+                          >
+                            Add student
+                          </button>
+                          <button
+                            className="btn small"
+                            aria-label={`Upload CSV to ${x.name}`}
+                            onClick={() => setUpload(x)}
+                          >
+                            Upload CSV
+                          </button>
+                        </div>
                       </li>
                     );
                   })}
@@ -443,6 +582,8 @@ export function DepartmentPage() {
                 <Empty>No instructors yet.</Empty>
               )}
             </section>
+            {subject && <CourseForm c={subject} onClose={() => setSubject(null)} onDone={done} />}
+            {student && <PersonForm u={student} onClose={() => setStudent(null)} onDone={done} />}
             {edit && <DepartmentForm d={edit} onClose={() => setEdit(null)} onDone={done} />}
             {section && <SectionForm d={d} x={section} onClose={() => setSection(null)} onDone={done} />}
             {upload && (

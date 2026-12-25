@@ -28,7 +28,7 @@ r.get('/courses', async (req, res) => {
   res.json(
     await many(
       `
-        select c.id, c.code, c.title, c.description, c.archived, c.instructor_id, c.department_id,
+        select c.id, c.code, c.title, c.description, c.archived, c.instructor_id, c.department_id, c.year,
           d.code as department_code, d.name as department, d.school, teachers_of($2, c.id) as instructor_name,
           w.whole,
           coalesce(
