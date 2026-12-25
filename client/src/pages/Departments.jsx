@@ -189,8 +189,7 @@ export function DepartmentPage() {
     [section, setSection] = useState(null),
     [upload, setUpload] = useState(null),
     [subject, setSubject] = useState(null),
-    [student, setStudent] = useState(null),
-    [all, setAll] = useState(false);
+    [student, setStudent] = useState(null);
   const [run, busy] = useAction();
   const done = () => {
     setSubject(null);
@@ -250,10 +249,8 @@ export function DepartmentPage() {
             }).length,
           0,
         );
-        // Subjects of other years would only be in the way here.
-        const mine = d.courses.filter((c) => c.year === year || !c.year || here.some((x) => cell(c, x))),
-          others = d.courses.length - mine.length,
-          courses = all ? d.courses : mine;
+        // One year shows its own subjects only.
+        const courses = d.courses.filter((c) => c.year === year || here.some((x) => cell(c, x)));
         const places = (f) =>
           d.teaching
             .filter((t) => t.instructor_id === f.id)
@@ -395,8 +392,8 @@ export function DepartmentPage() {
                 <Empty>No subject in the {yearName(year)} yet. Add the first one.</Empty>
               )}
               {undated.length > 0 && (
-                <>
-                  <p className="muted">These subjects have no year yet. Give each one its year.</p>
+                <details className="undated">
+                  <summary>{plural(undated.length, 'subject')} with no year yet. Open to give a year.</summary>
                   <ul className="list">
                     {undated.map((c) => (
                       <li key={c.id}>
@@ -419,7 +416,7 @@ export function DepartmentPage() {
                       </li>
                     ))}
                   </ul>
-                </>
+                </details>
               )}
             </section>
             <section>
@@ -543,16 +540,7 @@ export function DepartmentPage() {
                   This department has no course yet.
                 </Empty>
               ) : (
-                here.length > 0 && (
-                  <>
-                    {!courses.length && <Empty>No subject is taught in this year yet.</Empty>}
-                    {others > 0 && (
-                      <button className="link-btn" onClick={() => setAll(!all)}>
-                        {all ? 'Hide the subjects of other years' : `Show ${plural(others, 'subject')} of other years`}
-                      </button>
-                    )}
-                  </>
-                )
+                here.length > 0 && <>{!courses.length && <Empty>No subject is taught in this year yet.</Empty>}</>
               )}
             </section>
             <section>

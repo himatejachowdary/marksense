@@ -1751,6 +1751,11 @@ kbd {
   flex-wrap: wrap;
   margin: 16px 0;
 }
+.undated summary {
+  cursor: pointer;
+  color: var(--soft);
+  margin-top: 12px;
+}
 .year-bar p {
   margin: 0;
 }
