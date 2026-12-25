@@ -667,6 +667,31 @@ export async function seedDemo(c) {
       dept(d),
     ]),
   );
+  // A week for every section: its subjects in turn, without giving a teacher two rooms in one hour.
+  await c.query(`
+    insert into timetable (section_id, day, period, course_id, room)
+    select section_id, day, period, course_id, 'Room ' || (100 + section_id)
+    from (
+      select b.section_id, d as day, p as period, b.course_id,
+        row_number() over (partition by b.instructor_id, d, p order by b.section_id) as taken,
+        row_number() over (partition by b.section_id, d, p order by b.course_id) as pick,
+        (count(*) over (partition by b.section_id, d, p))::int as n
+      from batches b
+      cross join generate_series(1,5) d
+      cross join generate_series(1,4) p
+      where b.section_id is not null
+    ) x
+    where pick = 1 + (day + period) % n and taken = 1
+    on conflict do nothing
+  `);
+  await c.query(`
+    insert into feedback (course_id, student_id, rating, comment)
+    select course_id, student_id, 3 + (student_id + course_id) % 3,
+      (array['Examples in class help a lot.', 'A little fast near the end of a unit.', 'Please share notes before the class.', 'More practice questions would help.', 'Doubts are answered patiently.', ''])[1 + (student_id / 2 + course_id) % 6]
+    from enrollments
+    where student_id % 2 = 0
+    on conflict do nothing
+  `);
   await c.query("insert into activity (user_id, action, detail) values ($1,'system','Demo college loaded')", [
     staff[0].id,
   ]);

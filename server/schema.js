@@ -766,4 +766,28 @@ create table if not exists moves ( -- a student's change of section or a teacher
   by_id int references users(id) on delete set null,
   at timestamptz not null default now()
 );
+create table if not exists timetable ( -- one hour of a section's week
+  id serial primary key,
+  section_id int not null references sections(id) on delete cascade,
+  day int not null check (day between 1 and 6), -- Monday to Saturday
+  period int not null check (period between 1 and 7),
+  course_id int not null references courses(id) on delete cascade,
+  room text not null default '',
+  unique (section_id, day, period)
+);
+create table if not exists feedback ( -- what a student thinks of a course; names are never shown with it
+  id serial primary key,
+  course_id int not null references courses(id) on delete cascade,
+  student_id int not null references users(id) on delete cascade,
+  rating int not null check (rating between 1 and 5),
+  comment text not null default '',
+  unique (course_id, student_id)
+);
+create table if not exists reminders ( -- emails about a deadline that went out, so that none goes twice
+  id serial primary key,
+  kind text not null check (kind in ('assessment','work')),
+  ref_id int not null,
+  student_id int not null references users(id) on delete cascade,
+  unique (kind, ref_id, student_id)
+);
 `;

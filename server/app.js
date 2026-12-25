@@ -23,6 +23,7 @@ import me from './routes/me.js';
 import teach from './routes/teach.js';
 import classroom from './routes/classroom.js';
 import college from './routes/college.js';
+import campus from './routes/campus.js';
 import insights from './routes/insights.js';
 import { afterChange, openStream } from './live.js';
 import community, { open as publicRoutes } from './routes/community.js';
@@ -164,6 +165,7 @@ for (const r of [
   classroom,
   insights,
   college,
+  campus,
 ])
   app.use('/api', r);
 app.use('/api', () => fail(404, 'Not found'));

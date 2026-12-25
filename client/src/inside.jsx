@@ -11,6 +11,8 @@ import {
   Menu,
   PencilLine,
   Presentation,
+  Star,
+  Table2,
   RotateCcw,
   ScanSearch,
   ScrollText,
@@ -50,6 +52,7 @@ import { Bin, Profile, System } from './pages/AdminTools.jsx';
 import { Attendance, ClassesPage } from './pages/Classes.jsx';
 import { AssignmentPage } from './pages/Assignments.jsx';
 import Checks from './pages/Checks.jsx';
+import { Feedback, ReportCard, Timetable } from './pages/Campus.jsx';
 import { NewForYou } from './popup.jsx';
 
 // Everything after signing in. It is loaded separately, so that the front page and the sign-in page stay small.
@@ -59,16 +62,18 @@ const HOME = (l) => ['/', l, House],
   WORK = ['/assessments', 'Assessments', PencilLine],
   CALENDAR = ['/calendar', 'Calendar', CalendarDays],
   REPORTS = ['/reports', 'Reports', FileChartColumn],
-  CHECKS = ['/checks', 'To check', ScanSearch];
+  CHECKS = ['/checks', 'To check', ScanSearch],
+  WEEK = ['/timetable', 'Timetable', Table2],
+  SAID = ['/feedback', 'Feedback', Star];
 const NAV = {
   student: [
-    ['Learn', [HOME('Today'), COURSES, CLASSES, CALENDAR]],
+    ['Learn', [HOME('Today'), COURSES, CLASSES, WEEK, CALENDAR]],
     ['Work', [WORK, ['/review', 'Review', RotateCcw]]],
-    ['You', [['/progress', 'Progress', ChartColumn]]],
+    ['You', [['/progress', 'Progress', ChartColumn], SAID]],
   ],
   instructor: [
-    ['Teach', [HOME('Desk'), COURSES, CLASSES, WORK, CALENDAR]],
-    ['Follow up', [CHECKS, REPORTS]],
+    ['Teach', [HOME('Desk'), COURSES, CLASSES, WEEK, WORK, CALENDAR]],
+    ['Follow up', [CHECKS, REPORTS, SAID]],
   ],
   admin: [
     [
@@ -80,7 +85,7 @@ const NAV = {
         ['/manage-courses', 'Courses', BookOpen],
       ],
     ],
-    ['Teaching', [CLASSES, WORK, CHECKS, REPORTS]],
+    ['Teaching', [CLASSES, WEEK, WORK, CHECKS, REPORTS, SAID]],
     [
       'Administration',
       [
@@ -314,6 +319,9 @@ export default function Inside({ user, onLogout, theme, setTheme }) {
             )}
             <Route path="/notifications" element={<Notifications />} />
             <Route path="/calendar" element={<Calendar />} />
+            <Route path="/timetable" element={<Timetable />} />
+            <Route path="/feedback" element={<Feedback />} />
+            <Route path="/report-card/:id" element={<ReportCard />} />
             <Route path="/doubts/:id" element={<DoubtPage />} />
             <Route path="/verify" element={<Verify framed />} />
             <Route path="/verify/:code" element={<Verify framed />} />

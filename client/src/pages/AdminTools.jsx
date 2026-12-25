@@ -33,9 +33,15 @@ export function Profile() {
               back={[`/people?role=${u.role}`, word]}
               sub={[u.roll_no, u.email, u.active ? null : 'inactive'].filter(Boolean).join(', ')}
               actions={
-                <button className="btn" onClick={() => window.print()}>
-                  Print
-                </button>
+                u.role === 'student' ? (
+                  <Link className="btn" to={`/report-card/${u.id}`}>
+                    Progress report (PDF)
+                  </Link>
+                ) : (
+                  <button className="btn" onClick={() => window.print()}>
+                    Print
+                  </button>
+                )
               }
             >
               {u.name}

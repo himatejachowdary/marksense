@@ -2046,3 +2046,53 @@ section > .link-btn {
     grid-column: 1 / -1;
   }
 }
+.hours th,
+.hours td {
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.hours td {
+  min-width: 104px;
+}
+.hours td.taken {
+  background: var(--brand-tint);
+}
+.hours td span,
+.hours td small {
+  display: block;
+}
+.hours td button {
+  width: 100%;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.rating button {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.rating button[aria-checked='true'] {
+  background: var(--fill);
+  color: var(--on-fill);
+}
+.rating + textarea {
+  width: 100%;
+  margin-bottom: 8px;
+}

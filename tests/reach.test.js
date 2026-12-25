@@ -34,7 +34,7 @@ const OPEN = ['/health', '/verify/:code'],
   ALSO_OPEN = /^\/auth\/(?!me$)/;
 // What a student may call at all. Each of these checks by itself whose data is asked for: see the next tests.
 const STUDENT =
-  `get /live/line, post /ticket, get /auth/me, post /me/password, get /me/security, post /me/two-step/start, post /me/two-step/confirm, post /me/two-step/email, post /me/two-step/email/confirm, post /me/mail,
+  `get /timetable, get /feedback, put /feedback/:course, get /report-card/:id, get /live/line, post /ticket, get /auth/me, post /me/password, get /me/security, post /me/two-step/start, post /me/two-step/confirm, post /me/two-step/email, post /me/two-step/email/confirm, post /me/mail,
 post /me/two-step/send, post /me/two-step/off, post /me/sign-out-others, get /courses, get /courses/:id, get /materials/:id, put /materials/:id/progress, get /materials/:id/file, post /materials/:id/ask, get /courses/:id/announcements,
 get /courses/:id/assessments, get /me/tests, get /me/new, get /me/dashboard, post /assessments/:id/start, get /attempts/:id, post /attempts/:id/next, put /attempts/:id/answers/:qid, get /attempts/:id/clock, post /attempts/:id/events,
 post /attempts/:id/submit, get /attempts/:id/result, get /practice/:topicId, post /practice/questions/:id, post /topics/:id/plan, get /me/review, get /search, get /me/notifications, post /me/notifications/seen, post /me/notifications/clear, get /me/calendar,
@@ -73,6 +73,8 @@ test('a student gets nothing of other students, other sections or other courses,
   const pick = async (sql) => (await t.one(sql))?.id,
     topic = await pick(`select id from topics x where ${not} limit 1`);
   const theirs = {
+    '/report-card/:id': await pick(`select id from users where role='student' and id<>${me} limit 1`),
+    '/feedback/:course': await pick(`select course_id as id from topics x where ${not} limit 1`),
     '/courses/:id': await pick(`select course_id as id from topics x where ${not} limit 1`),
     '/materials/:id': await pick(`select id from materials x where ${not} limit 1`),
     '/topics/:id': topic,
@@ -316,6 +318,12 @@ test('a teacher of another course and the admin of another department reach noth
       [C.department_id],
     )}`,
     '/admin/courses/:id': `/admin/courses/${C.id}`,
+    '/admin/timetable/:section': `/admin/timetable/${await one(
+      'select id from sections where department_id=$1 limit 1',
+      [C.department_id],
+    )}`,
+    '/report-card/:id': `/report-card/${pupil}`,
+    '/feedback/:course': `/feedback/${C.id}`,
     '/admin/users/:id': `/admin/users/${pupil}`,
     '/admin/bin/:id': '/admin/bin/1',
   });

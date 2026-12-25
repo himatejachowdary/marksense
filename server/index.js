@@ -3,6 +3,7 @@ import app from './app.js';
 import { close, demoOn, init } from './db.js';
 import { watchClock } from './live.js';
 import { storeOn } from './store.js';
+import { remindDue } from './reminders.js';
 
 const online = storeOn() || demoOn();
 const port = process.argv[2] || process.env.PORT || 4000;
@@ -21,6 +22,9 @@ for (let ok = false; online && !ok;) {
   }
 }
 watchClock();
+const remind = () => remindDue().catch((e) => console.error('reminders failed:', e.message));
+setTimeout(remind, 60_000).unref();
+setInterval(remind, 10 * 60_000).unref();
 // The host stops the server before a new version, and when nobody has visited for a while. What is not saved
 // yet is saved now.
 if (storeOn())

@@ -1370,6 +1370,8 @@ closed.post('/admin/users/:id/erase', admin, async (req, res) => {
       'attendance',
       'submissions',
       'poll_votes',
+      'feedback',
+      'reminders',
     ])
       await c.query(`delete from ${t} where student_id=$1`, [u.id]);
     await c.query('delete from moves where user_id=$1', [u.id]);

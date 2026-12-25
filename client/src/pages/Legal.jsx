@@ -70,6 +70,10 @@ const PAGES = {
               <td>To count it. Staff see totals only, never who chose what</td>
             </tr>
             <tr>
+              <td>Your rating and comment on a course</td>
+              <td>Staff see the average and the comments without names, once three students have answered</td>
+            </tr>
+            <tr>
               <td>Doubts and replies you post</td>
               <td>To answer them. Everyone in the course sees them with your name</td>
             </tr>

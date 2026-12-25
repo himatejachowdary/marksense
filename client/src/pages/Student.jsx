@@ -434,9 +434,9 @@ export function Progress() {
       <Title
         sub={[user.name, user.roll_no].filter(Boolean).join(', ')}
         actions={
-          <button className="btn" onClick={() => window.print()}>
-            Print report
-          </button>
+          <Link className="btn" to="/report-card/me">
+            Progress report (PDF)
+          </Link>
         }
       >
         Progress

@@ -282,6 +282,10 @@ Also: search across everything (Ctrl K), dark mode, source check for AI question
 | Subjects by year | Each subject belongs to a year of its department. One board shows who teaches it to every section, with the classes of each instructor and a button that fills empty places. Subjects can come from a CSV file, and the students of a year are listed section by section |
 | Transfers | A student moves to another year or section, a teacher to another department, with the reason kept. A person can also be deleted: their details go, marks stay without a name |
 | Charts and reminders | Admins see the pass rate course by course, students their average semester by semester. What closes within two days is shown in Today and in the notifications |
+| Timetable | Six days and seven hours for every section. An admin sets an hour; a teacher cannot be put in two rooms at once |
+| Course feedback | Students rate a course from 1 to 5. Staff see the average and comments after three answers, without names |
+| Progress report | Marks, attendance and topics below 50% of one student on a page that can be saved as a PDF |
+| Reminder emails | One email a day before a deadline to those who have not done the work. It needs a Brevo key and runs while the server is awake |
 | Who teaches what | An instructor is chosen for each subject **and** section, and sees only those students. Assessments, written work, polls and announcements go to one section, several or the whole course |
 | Classes and attendance | A timetable with a register for each class. Everyone starts as present, so only the exceptions are marked |
 | Setting an assessment | One window in four steps: for whom, questions, time and rules, check. The instructor or admin chooses the number of questions and the minutes freely (1 minute to a whole day). The main admin picks the branch, then the course and its sections; an instructor starts at their own courses. Every question is shown with its right answer before anything is set |
