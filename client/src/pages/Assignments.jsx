@@ -713,6 +713,7 @@ function HandIn({ a, reload }) {
         ),
       );
     if (!f.get('file')?.size) f.delete('file');
+    else if (!/\.pdf$/i.test(f.get('file').name)) return toast('Hand in your file as a PDF.', true);
     else if (f.get('file').size > 4 * 1024 * 1024) return toast('Files can be at most 4 MB.', true);
     if (await run(() => api(`/assignments/${a.id}/submit`, { method: 'POST', body: f }), 'Handed in')) {
       setOpen(false);
@@ -786,8 +787,8 @@ function HandIn({ a, reload }) {
               <textarea name="body" rows={a.questions.length ? 2 : 7} maxLength={20000} defaultValue={m?.body} />
             </Field>
             <div className="split even">
-              <Field label="File" hint="PDF, TXT or MD, up to 4 MB">
-                <input type="file" name="file" accept=".pdf,.txt,.md" />
+              <Field label="File" hint="PDF only, up to 4 MB">
+                <input type="file" name="file" accept=".pdf,application/pdf" />
               </Field>
               <Field label="Link" hint="For example to your code">
                 <input type="url" name="link" placeholder="https://" defaultValue={m?.link ?? ''} />
@@ -801,7 +802,7 @@ function HandIn({ a, reload }) {
               {late(a)
                 ? 'This will be shown as late.'
                 : `Closes ${when(a.due_at)}. You can replace it until it is marked.`}{' '}
-              What the class hands in is compared for equal text.
+              The same file or the same text from two students is shown to your instructor.
             </span>
           </form>
         </section>

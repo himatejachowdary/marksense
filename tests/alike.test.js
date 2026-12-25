@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot } from './helpers.js';
 import { compareTexts } from '../server/likeness.js';
+import { pdf } from './pdf.js';
 
 // Written work that two students handed in with the same content, and the AI key on the System page.
 let t, admin, hod, teacher, sanjay, arvind, student, divya, keerthi, course, batches, work;
@@ -152,9 +153,9 @@ test('a new version is judged afresh; the same file and the same link count as w
   await hand(divya, 'Alpha', OWN);
   const names = (await found(teacher)).flatMap((m) => [m.a.name, m.b.name]);
   assert.ok(!names.includes('Divya Krishnan'));
-  const file = new Blob(['%unreadable% tiny']);
-  await hand(divya, 'Alpha', 'See my file', { file: [file, 'mine.txt'] });
-  await hand(student, 'Alpha', 'Look at the file', { file: [file, 'other-name.txt'] });
+  const file = pdf('tiny');
+  await hand(divya, 'Alpha', 'See my file', { file: [file, 'mine.pdf'] });
+  await hand(student, 'Alpha', 'Look at the file', { file: [file, 'other-name.pdf'] });
   assert.deepEqual(
     (await found(teacher))
       .filter((m) => m.a.name === 'Ishaan Verma' || m.b.name === 'Ishaan Verma')
@@ -167,6 +168,13 @@ test('a new version is judged afresh; the same file and the same link count as w
     (await found(teacher)).filter((m) => [m.a.name, m.b.name].includes('Divya Krishnan')).map((m) => m.why),
     ['link'],
   );
+});
+test('two different PDF files with the same writing are found as well', async () => {
+  await hand(divya, 'Alpha', 'Attached', { file: [pdf(LONG), 'divya.pdf'] });
+  await hand(student, 'Alpha', 'Done', { file: [pdf(`${LONG} End.`), 'ishaan.pdf'] });
+  const [m] = (await found(teacher)).filter((x) => [x.a.name, x.b.name].includes('Divya Krishnan'));
+  assert.equal(m?.why, 'text');
+  assert.ok(m.pct >= 50, `${m.pct}%`);
 });
 test('the AI key: tried out, stored encrypted, never shown, and not for the demo', async () => {
   let says = 401;

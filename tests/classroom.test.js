@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { boot } from './helpers.js';
+import { pdf } from './pdf.js';
 
 let app, admin, teacher, other, student, divya, beta, sanjay, course, alpha;
 before(async () => {
@@ -114,13 +115,19 @@ test('assignments: hand in, replace, get marks, and nobody else can read the fil
   assert.equal((await student.post(`/assignments/${a.id}/submit`, {})).status, 400);
   const form = new FormData();
   form.set('body', 'First');
-  form.set('file', new Blob(['hello']), 'answer.txt');
+  const text = new FormData();
+  text.set('file', new Blob(['hello']), 'answer.txt');
+  assert.equal((await student.post(`/assignments/${a.id}/submit`, text)).status, 400, 'only a PDF');
+  const renamed = new FormData();
+  renamed.set('file', new Blob(['hello']), 'answer.pdf');
+  assert.equal((await student.post(`/assignments/${a.id}/submit`, renamed)).status, 400, 'not a real PDF');
+  form.set('file', pdf(), 'answer.pdf');
   assert.equal((await student.post(`/assignments/${a.id}/submit`, form)).status, 201);
   const bad = new FormData();
   bad.set('file', new Blob(['<script>']), 'x.html');
   assert.equal((await student.post(`/assignments/${a.id}/submit`, bad)).status, 400);
   const s = (await teacher.get(`/assignments/${a.id}`)).data.students.find((x) => x.roll_no === '24DS101');
-  assert.equal((await student.get(`/submissions/${s.id}/file`)).raw, 'hello');
+  assert.equal((await student.get(`/submissions/${s.id}/file`)).raw, await pdf().text());
   assert.equal((await divya.get(`/submissions/${s.id}/file`)).status, 404);
   assert.equal((await other.get(`/submissions/${s.id}/file`)).status, 404);
   assert.ok(!('students' in (await divya.get(`/assignments/${a.id}`)).data));

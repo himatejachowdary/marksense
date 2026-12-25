@@ -540,6 +540,8 @@ r.post('/assignments/:id/submit', student, upload.single('file'), async (req, re
     fail(400, 'Write an answer, add a link or choose a file.');
   if (Date.now() > +row.due_at && !row.allow_late)
     fail(409, 'The due date has passed, and late work is not accepted here.');
+  // Work is handed in as a PDF and nothing else. readUpload also looks inside, so a renamed file does not pass.
+  if (req.file && !/\.pdf$/i.test(req.file.originalname)) fail(400, 'Hand in your file as a PDF.');
   const f = req.file ? await readUpload(req.file) : null;
   // A new version replaces the old one until the work is marked.
   const s = await one(
