@@ -1,6 +1,7 @@
 # Marksense
 
 [![Check](https://github.com/himatejachowdary/marksense/actions/workflows/check.yml/badge.svg)](https://github.com/himatejachowdary/marksense/actions/workflows/check.yml)
+[![CodeQL](https://github.com/himatejachowdary/marksense/actions/workflows/codeql.yml/badge.svg)](https://github.com/himatejachowdary/marksense/actions/workflows/codeql.yml)
 [![Live application](https://img.shields.io/badge/live-marksense.web.app-14532d)](https://marksense.web.app)
 [![React 19](https://img.shields.io/badge/React-19-14532d?logo=react&logoColor=white)](client/src)
 [![Node.js 22 or newer](https://img.shields.io/badge/Node.js-22%2B-14532d?logo=nodedotjs&logoColor=white)](server)
@@ -14,6 +15,7 @@ Marksense is my project for the DIGIT IT internship technical assignment, Decemb
 - **Demonstration video:** https://youtu.be/rr1DzG2bWfU (11 minutes 31 seconds)
 - **Project guide:** [docs/Marksense-project-guide.pdf](docs/Marksense-project-guide.pdf), where I explain what the app does, how it is built and how to run it
 - **Technical report:** [docs/Marksense-technical-report.pdf](docs/Marksense-technical-report.pdf), five pages in the style of an IEEE paper
+- **What changed:** [CHANGELOG.md](CHANGELOG.md), version by version
 
 [![The starting page of Marksense](docs/images/start.webp)](https://marksense.web.app)
 

@@ -22,6 +22,8 @@ Only the latest version on `main` is maintained. It is the one that runs online.
 | Every address tried as somebody who should not get in | `tests/reach.test.js` |
 | Content security policy, limits on requests | `server/app.js`, `firebase.json` |
 | Database rules | `firestore.rules`, `database.rules.json` |
+| Code scanning on every push and once a week | `.github/workflows/codeql.yml` |
+| Secret scanning with push protection, security fixes for dependencies | repository settings, `.github/dependabot.yml` |
 
 The table *Security* in the [README](README.md#security) lists each risk and what is done about it. *Known limitations* lists what is not covered.
 
