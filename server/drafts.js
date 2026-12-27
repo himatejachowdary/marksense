@@ -534,6 +534,24 @@ export function writePaper(list) {
     )
     .join('\n\n');
 }
+/** The names and types in a reply of the model, never the words. */
+function shapeOf(raw) {
+  const walk = (v, depth) => {
+    if (Array.isArray(v)) return `${v.length} x [${v.length ? walk(v[0], depth + 1) : ''}]`;
+    if (!v || typeof v !== 'object') return v === null ? 'null' : typeof v;
+    return depth > 3
+      ? 'object'
+      : `{${Object.entries(v)
+          .slice(0, 20)
+          .map(([k, x]) => `${k.slice(0, 30)}:${walk(x, depth + 1)}`)}}`;
+  };
+  const start = JSON.stringify(raw.trimStart().slice(0, 1));
+  try {
+    return `starts ${start}, ${walk(jsonIn(raw), 0)}`;
+  } catch {
+    return `starts ${start}, ${raw.length} letters, not one JSON object`;
+  }
+}
 export async function readPaper({ course, text, image }) {
   const system = `You copy questions of a college test into JSON: {"questions":[${SHAPE},"answered":boolean}]}
 Kinds:\n${Object.values(KINDS)
@@ -578,6 +596,8 @@ Rules:
     .map((x) => toDraft(x, { shuffle: false }))
     .filter(Boolean)
     .slice(0, 100);
+  // For the server log: the shape of the reply without any of its words, to see why nothing could be used.
+  if (!drafts.length) console.error('AI reading found nothing:', got.model, shapeOf(got.text));
   if (!drafts.length)
     fail(
       422,
