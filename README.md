@@ -11,7 +11,9 @@ Marksense is my project for the DIGIT IT internship technical assignment, Decemb
 
 - **Candidate:** Cherukumalli Himateja, roll number 2311CS030099
 - **Live application:** https://marksense.web.app (choose **Try demo** to look around)
-- **Demonstration video:** ADD URL
+- **Demonstration video:** https://youtu.be/rr1DzG2bWfU (11 minutes 31 seconds)
+- **Project guide:** [docs/Marksense-project-guide.pdf](docs/Marksense-project-guide.pdf), where I explain what the app does, how it is built and how to run it
+- **Technical report:** [docs/Marksense-technical-report.pdf](docs/Marksense-technical-report.pdf), five pages in the style of an IEEE paper
 
 [![The starting page of Marksense](docs/images/start.webp)](https://marksense.web.app)
 
@@ -206,7 +208,7 @@ The first real admin comes from the settings, never from the code. Either you ma
 - [x] All seven business rules, each with an automated test
 - [x] Fictional demo data for every role
 - [x] Responsive layout with a mobile tab bar
-- [ ] Public GitHub repository, deployed URL and video: add the links above
+- [x] Public GitHub repository, deployed application and demonstration video: links at the top
 
 ## Beyond the brief
 
@@ -305,6 +307,12 @@ Also: search across everything (Ctrl K), dark mode, source check for AI question
 ### Design
 Dark green, near-white panels and one accent. Brick red is kept for what needs a look: a mark below 50%, a late paper, something deleted for good. The type is Host Grotesk, with Azeret Mono for codes, roll numbers and the clock. The look of the public pages was inspired by the "Keyvo" website concept on Dribbble; the words, drawings and data were made for this project. The interface was checked against the pattern list of [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (CC BY 4.0).
 
+### Sign-in codes by email
+
+This is one of the features I added beyond the brief. After the password, Marksense can email a six digit code. It works for ten minutes and only once, with five tries. The picture shows a code the app sent to my own inbox, cut so that no address is visible.
+
+<img src="docs/images/email-code.png" alt="An email from Marksense with a six digit sign-in code" width="55%">
+
 ## Privacy, consent and accessibility
 
 | Topic | What is there |
@@ -383,6 +391,7 @@ The assignment permits AI tools during development, and I used one.
 
 - **During development:** I worked with an AI coding assistant. It wrote much of the code, the tests, the sample data and the documentation from my instructions. I decided what to build and how it should behave: the college structure, accounts that only an admin can create, Firebase for sign-in, data and live updates, who sees what, how tests are set, and the design. I used the running site as it grew, reported what did not work, such as missing password emails, a failing admin sign-in and slow question generation, and had it changed until it did.
 - **In the application:** question drafts and changes, the second solving, papers read from photos, notes on results, study plans and answers about materials come from the configured AI model and are labelled with its name.
+- **In the demonstration video:** the assistant wrote the words of the narration, recorded the screens and put the video together.
 
 ## Using this code
 
