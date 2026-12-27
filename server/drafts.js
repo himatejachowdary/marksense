@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { HttpError, fail } from './http.js';
-import { aiReady, chat, definitions, jsonIn, norm, reads, wordsOf } from './ai.js';
+import { aiReady, chat, definitions, listIn, norm, oneIn, reads, wordsOf } from './ai.js';
 import { LETTERS, answerText, keyText } from './answers.js';
 
 // What the AI does for the questions of a test: it writes new ones, solves them a second time without seeing the key,
@@ -114,9 +114,8 @@ export function toDraft(item, { shuffle = true } = {}) {
 export function parseDrafts(raw, { sourceText, existing = [], count, topics = [], level }) {
   const seen = new Set(existing.map(norm)),
     haystack = sourceText ? norm(sourceText) : '',
-    out = [],
-    all = jsonIn(raw).questions;
-  for (const item of Array.isArray(all) ? all : []) {
+    out = [];
+  for (const item of listIn(raw, 'questions')) {
     const d = toDraft(item);
     if (!d || seen.has(norm(d.question))) continue;
     seen.add(norm(d.question));
@@ -381,8 +380,7 @@ export async function solveQuestions({ course, questions }) {
       ],
       { json: true },
     );
-    const all = jsonIn(text).answers;
-    return (Array.isArray(all) ? all : [])
+    return listIn(text, 'answers')
       .map((x) => Solved.safeParse(x))
       .filter((r) => r.success && r.data.n >= 1 && r.data.n <= part.length)
       .map((r) => ({ ...r.data, n: r.data.n + from }));
@@ -448,7 +446,7 @@ Kinds of questions:\n${Object.values(KINDS)
         ],
         { json: true },
       );
-      const raw = jsonIn(text),
+      const raw = oneIn(text),
         d = toDraft(
           raw.question && typeof raw.question === 'object'
             ? raw.question
@@ -534,24 +532,6 @@ export function writePaper(list) {
     )
     .join('\n\n');
 }
-/** The names and types in a reply of the model, never the words. */
-function shapeOf(raw) {
-  const walk = (v, depth) => {
-    if (Array.isArray(v)) return `${v.length} x [${v.length ? walk(v[0], depth + 1) : ''}]`;
-    if (!v || typeof v !== 'object') return v === null ? 'null' : typeof v;
-    return depth > 3
-      ? 'object'
-      : `{${Object.entries(v)
-          .slice(0, 20)
-          .map(([k, x]) => `${k.slice(0, 30)}:${walk(x, depth + 1)}`)}}`;
-  };
-  const start = JSON.stringify(raw.trimStart().slice(0, 1));
-  try {
-    return `starts ${start}, ${walk(jsonIn(raw), 0)}`;
-  } catch {
-    return `starts ${start}, ${raw.length} letters, not one JSON object`;
-  }
-}
 export async function readPaper({ course, text, image }) {
   const system = `You copy questions of a college test into JSON: {"questions":[${SHAPE},"answered":boolean}]}
 Kinds:\n${Object.values(KINDS)
@@ -586,25 +566,25 @@ Rules:
     console.error('AI reading failed:', e.message);
     throw new HttpError(503, 'The AI is busy at the moment. Try again in a minute.');
   }
-  let all;
+  let all = [];
   try {
-    all = jsonIn(got.text).questions;
+    all = listIn(got.text, 'questions');
   } catch {
-    all = null;
+    // not JSON at all: nothing was read
   }
-  const drafts = (Array.isArray(all) ? all : [])
+  const drafts = all
     .map((x) => toDraft(x, { shuffle: false }))
     .filter(Boolean)
     .slice(0, 100);
-  // For the server log: the shape of the reply without any of its words, to see why nothing could be used.
-  if (!drafts.length) console.error('AI reading found nothing:', got.model, shapeOf(got.text));
-  if (!drafts.length)
+  if (!drafts.length) {
+    console.error('AI reading found nothing:', got.model, `${got.text.length} letters`);
     fail(
       422,
       image
         ? 'No questions could be read in this picture. Take it from closer, in good light, with one page in it.'
         : 'No questions were found in this text.',
     );
+  }
   return {
     text: writePaper(drafts.map((d) => ({ ...d, text: d.question }))),
     found: drafts.length,
@@ -655,7 +635,7 @@ export async function readResults({ course, title, students, average, items }) {
       ],
       { json: true },
     );
-    const r = Notes.parse(jsonIn(text));
+    const r = Notes.parse(oneIn(text));
     return {
       ...r,
       unclear: r.unclear

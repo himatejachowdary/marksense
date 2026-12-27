@@ -2,7 +2,8 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { boot } from './helpers.js';
-import { piecesFor, share, toDraft, writePaper } from '../server/drafts.js';
+import { jsonIn, listIn } from '../server/ai.js';
+import { parseDrafts, piecesFor, share, toDraft, writePaper } from '../server/drafts.js';
 import { parsePaper } from '../server/paper.js';
 import { readKey } from '../server/answers.js';
 
@@ -366,6 +367,21 @@ test('a paper is read from a photo and comes back as text that can be checked', 
   const no = new FormData();
   no.append('file', new Blob(['<svg/>']), 'x.jpg');
   assert.equal((await ai('read', no)).status, 400);
+
+  // The model may send the list without the object around it, which once lost every question.
+  const q = { question: 'Which key identifies a row?', options: ['Foreign key', 'Primary key', 'Index', 'View'] };
+  const list = [{ ...q, kind: 'single', correct: [1] }];
+  for (const reply of [list, [{ questions: list }], { questions: list }]) {
+    answer = () => reply;
+    const r = await ai('read', { text: 'Which key identifies a row? Primary key.' });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.data.found, 1);
+    assert.equal(parseDrafts(JSON.stringify(reply), {}).length, 1);
+  }
+  answer = () => [{ n: 1, correct: [1], problem: '' }];
+  assert.equal((await ai('check', { questions: [one] })).data.results[0].agrees, true);
+  assert.deepEqual(jsonIn('Here is [1] object: {"a":[2]}'), { a: [2] });
+  assert.deepEqual(listIn('```json\n[{"a":1},{"a":2}]\n```', 'questions'), [{ a: 1 }, { a: 2 }]);
 });
 test('text written for a paper is read back as the same questions', () => {
   const list = [

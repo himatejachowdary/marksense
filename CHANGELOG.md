@@ -1,5 +1,9 @@
 # Changelog
 
+## After 1.1.0, 27 December 2026
+
+- Reading a pasted paper or a photo of one works again when the AI sends the questions as a bare list.
+
 ## 1.1.0, 27 December 2026
 
 ### Added

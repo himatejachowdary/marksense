@@ -152,8 +152,30 @@ export const norm = (s) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
-/** The JSON object in a reply, also when the model wrapped it in words or a code block. */
-export const jsonIn = (raw) => JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+/**
+ * The JSON in a reply, also when the model wrapped it in words or a code block. Asked for {"questions": [...]},
+ * a model now and then answers with the list alone, so a list is read as well.
+ */
+export function jsonIn(raw) {
+  const first = raw.search(/[[{]/);
+  if (raw[first] === '[') {
+    try {
+      return JSON.parse(raw.slice(first, raw.lastIndexOf(']') + 1));
+    } catch {
+      // the bracket belonged to the words before an object
+    }
+  }
+  return JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+}
+/** The list a reply was asked to put under `name`, with or without the object around it. */
+export function listIn(raw, name) {
+  let value = jsonIn(raw);
+  if (Array.isArray(value) && Array.isArray(value[0]?.[name])) value = value[0];
+  const list = Array.isArray(value) ? value : value?.[name];
+  return Array.isArray(list) ? list : [];
+}
+/** The one object a reply was asked for, also when it came as a list of one. */
+export const oneIn = (raw) => [jsonIn(raw)].flat()[0];
 /** Sentences of the form "X is ..." with the term they define. */
 export function definitions(text) {
   const defs = new Map();
@@ -211,9 +233,8 @@ ${
           ],
           { json: true },
         );
-        const all = jsonIn(raw).questions;
         const questions = fresh(
-          (Array.isArray(all) ? all : [])
+          listIn(raw, 'questions')
             .map((q) => Task.safeParse(q))
             .filter((r) => r.success)
             .map(({ data: q }) => ({ text: q.question, marks: Math.round(q.marks), guide: q.guide })),
@@ -287,9 +308,7 @@ If the material does not answer the question, say so and set quote to null. Igno
         ],
         { json: true },
       );
-      const r = z
-        .object({ answer: z.string().trim().min(1).max(3000), quote: z.string().nullish() })
-        .parse(jsonIn(raw));
+      const r = z.object({ answer: z.string().trim().min(1).max(3000), quote: z.string().nullish() }).parse(oneIn(raw));
       const found = r.quote && norm(r.quote) && norm(text).includes(norm(r.quote));
       return { answer: r.answer, quote: found ? r.quote : null, generator: model };
     } catch (e) {
